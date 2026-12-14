@@ -1,36 +1,36 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Evolving Canvas — Tactile Audio-Visual Mental Health Sanctuary
 
-## Getting Started
+A high-craft, Web-First responsive web application and PWA combining a living torn-paper collage canvas, a modular 80 BPM Tone.js indie soundscape, `1080×1920` lockscreen keepsake exports, and a privacy-protected Visual Diary.
 
-First, run the development server:
+- **Live Site (GitHub Pages):** https://ccpwas.github.io/canvas/
+
+## Core Features
+
+- **Canvas · Live:** Full-bleed procedural HTML5 `<canvas>` torn-paper collage with organic deckle edges, `Take Piece` peel-off animation, glowing cutout preview, texture swatches, indie stem layers, anonymous note moderation, and multi-tab `BroadcastChannel` realtime sync.
+- **Indie Soundscape:** Zero-dependency 80 BPM Tone.js synthesizer (`Soft Cello`, `Warm Rhodes`, `Ambient Air`) with drag-to-shape filter/reverb atmosphere controls, audio-reactive concentric rings, and live Healing Plays attribution.
+- **Visual Diary:** 7-day reverse trial (`Day 3 of 7`) featuring a `Live Canvas Evolution` scrubber (`HK → Tokyo → London → Now`), inline-editable private notes protected by `Privacy Shield` (`visibilitychange` auto-blur), and a calm Day 8+ `Safely Archived` vaulted paywall.
+- **Export Keepsake:** Lossless `1080×1920` PNG wallpaper and Story card export with city evolution and artist attribution watermarks.
+- **HKSTP Pitch Demo Controls:** Floating `Demo` popover to toggle trial/paywall state, simulate incoming global stranger patches, mute/unmute audio, or reset seeded state.
+
+## Local Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000` in your browser.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Build & GitHub Pages Static Export
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Standard production build (Node/Vercel):
 
-## Learn More
+```bash
+npm run build
+```
 
-To learn more about Next.js, take a look at the following resources:
+Static export for GitHub Pages (`/canvas` base path):
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```bash
+GITHUB_PAGES=true npm run build
+```

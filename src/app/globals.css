@@ -1,26 +1,90 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-serif: var(--font-newsreader), Georgia, "Times New Roman", serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+:root {
+  color-scheme: dark;
+  --surface-deep: #14171B;
+  --surface-elevated: #1A1D21;
+  --amber-glow: #F2B463;
+  --amber-warm: #DF8A2E;
 }
 
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: #14171B;
+  color: #ffffff;
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+}
+
+/* Custom glowing amber range slider matching Desktop Ref C & Mobile Ref C */
+input[type="range"].amber-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+
+input[type="range"].amber-slider:focus {
+  outline: none;
+}
+
+input[type="range"].amber-slider::-webkit-slider-runnable-track {
+  height: 5px;
+  background: transparent;
+}
+
+input[type="range"].amber-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 17px;
+  height: 17px;
+  margin-top: -6px;
+  border-radius: 9999px;
+  background: #FFF3DE;
+  border: 2px solid #F2B463;
+  box-shadow: 0 0 14px rgba(242, 180, 99, 0.9), 0 2px 6px rgba(0, 0, 0, 0.5);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+input[type="range"].amber-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+  box-shadow: 0 0 20px rgba(242, 180, 99, 1), 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+input[type="range"].amber-slider::-moz-range-track {
+  height: 5px;
+  background: transparent;
+}
+
+input[type="range"].amber-slider::-moz-range-thumb {
+  width: 17px;
+  height: 17px;
+  border-radius: 9999px;
+  background: #FFF3DE;
+  border: 2px solid #F2B463;
+  box-shadow: 0 0 14px rgba(242, 180, 99, 0.9), 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+/* Subtle dark scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
 }
