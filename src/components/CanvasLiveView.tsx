@@ -31,11 +31,11 @@ import {
   CanvasPatch,
   CanvasPhase,
   CITY_DISPLAY_NAMES,
+  getActiveStemOptions,
   getArtistPreset,
   getLocationSwatches,
   resolveSceneImagePath,
   SceneId,
-  STEM_OPTIONS,
   StemId,
   StemMix,
 } from '@/lib/types';
@@ -101,8 +101,12 @@ export function CanvasLiveView({
   onOpenDiary,
 }: CanvasLiveViewProps) {
   const localSwatches = useMemo(() => getLocationSwatches(userCity), [userCity]);
+  const activeStemOptions = useMemo(
+    () => getActiveStemOptions(activeArtistId),
+    [activeArtistId]
+  );
   const [selectedScene, setSelectedScene] = useState<SceneId>(localSwatches[0].id);
-  const [selectedStem, setSelectedStem] = useState<StemId>('cello');
+  const [selectedStem, setSelectedStem] = useState<StemId>(activeStemOptions[0].id);
   const [note, setNote] = useState('');
   const [moderationState, setModerationState] = useState<ModerationResult | null>(null);
   const [previewScene, setPreviewScene] = useState<SceneId | null>(null);
@@ -123,6 +127,13 @@ export function CanvasLiveView({
       setSelectedScene(localSwatches[0].id);
     }
   }, [localSwatches, selectedScene]);
+
+  // Keep selected stem synced to current artist preset's stems (e.g. Chamber's 4 stems)
+  useEffect(() => {
+    if (!activeStemOptions.some((s) => s.id === selectedStem)) {
+      setSelectedStem(activeStemOptions[0].id);
+    }
+  }, [activeStemOptions, selectedStem]);
 
   const activeArtist = getArtistPreset(activeArtistId);
   const activeAtmosphereOption =
@@ -272,17 +283,19 @@ export function CanvasLiveView({
         </div>
       </div>
 
-      {/* 5 Indie Music Stem Pills */}
+      {/* Active Artist's Indie Music Stem Pills (4 for Chamber, 5 for synth presets) */}
       <div className="grid grid-cols-2 gap-1.5">
-        {STEM_OPTIONS.map((stem, idx) => {
+        {activeStemOptions.map((stem, idx) => {
           const isActive = selectedStem === stem.id;
+          const spanFull =
+            activeStemOptions.length % 2 === 1 && idx === activeStemOptions.length - 1;
           return (
             <button
               key={stem.id}
               type="button"
               onClick={() => handleSelectStem(stem.id)}
               className={`flex items-center gap-2 px-3 py-2 rounded-[13px] text-[12px] font-medium whitespace-nowrap transition-all cursor-pointer ${
-                idx === STEM_OPTIONS.length - 1 ? 'col-span-2 justify-center' : ''
+                spanFull ? 'col-span-2 justify-center' : ''
               } ${
                 isActive
                   ? 'bg-[#2C2824]/80 border border-[#F5A64B]/85 text-white shadow-[0_0_16px_rgba(245,166,75,0.26)]'

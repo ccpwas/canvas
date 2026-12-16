@@ -1,11 +1,24 @@
 import * as Tone from 'tone';
-import { ArtistPreset, ArtistPresetId, getArtistPreset, StemId, StemMix } from './types';
+import {
+  ArtistPreset,
+  ArtistPresetId,
+  assetPath,
+  getArtistPreset,
+  StemId,
+  StemMix,
+} from './types';
+
+interface LoadedCustomStem {
+  id: StemId;
+  player: Tone.Player;
+  gain: Tone.Gain;
+}
 
 /**
- * V3 Modular Multi-Artist Tone.js Ambient Soundscape Engine.
- * Synthesizes 5 musical stems (Soft Cello, Warm Rhodes, Acoustic Guitar,
- * Ambient Air, Rain & Vinyl) synced to Tone.Transport, with live indie artist
- * preset switching (tempo, chord palette, and mix).
+ * Modular Multi-Artist Tone.js Ambient Soundscape Engine.
+ * Supports both:
+ * 1. Real sample-locked studio audio stems (e.g., Chamber — 4 exclusive synced MP3 stems)
+ * 2. Synthesized 5-stem ambient presets (Hana K., Sora T., Lukas M., Elin V.)
  */
 class TactileAudioEngine {
   private initialized = false;
@@ -14,6 +27,8 @@ class TactileAudioEngine {
   private isMuted = false;
 
   private masterGain: Tone.Gain | null = null;
+  private synthBus: Tone.Gain | null = null;
+  private customBus: Tone.Gain | null = null;
   private masterFilter: Tone.Filter | null = null;
   private masterReverb: Tone.Reverb | null = null;
   private analyser: Tone.Analyser | null = null;
@@ -34,10 +49,29 @@ class TactileAudioEngine {
   private chimeSynth: Tone.PolySynth | null = null;
 
   private loops: Tone.Loop[] = [];
-  private activePreset: ArtistPreset = getArtistPreset('hana-tokyo');
+  private activePreset: ArtistPreset = getArtistPreset('sora-hk');
   private currentMix: StemMix = { ...this.activePreset.defaultMix };
   private filterNorm = 0.65;
   private reverbNorm = 0.52;
+
+  // Cached real audio stems per custom preset ID
+  private customPresetCache = new Map<ArtistPresetId, LoadedCustomStem[]>();
+  private activeCustomPresetId: ArtistPresetId | null = null;
+  private loadingStems = false;
+  private loadingListeners = new Set<(loading: boolean) => void>();
+
+  public subscribeLoading(listener: (loading: boolean) => void): () => void {
+    this.loadingListeners.add(listener);
+    listener(this.loadingStems);
+    return () => {
+      this.loadingListeners.delete(listener);
+    };
+  }
+
+  private setLoadingStems(loading: boolean) {
+    this.loadingStems = loading;
+    this.loadingListeners.forEach((fn) => fn(loading));
+  }
 
   public async ensureStarted(): Promise<boolean> {
     if (typeof window === 'undefined') return false;
@@ -51,6 +85,9 @@ class TactileAudioEngine {
       }
       if (!this.isPlaying) {
         this.startTransport();
+      }
+      if (this.activePreset.customStems?.length) {
+        await this.activateCustomStems(this.activePreset);
       }
       return true;
     } catch {
@@ -66,11 +103,17 @@ class TactileAudioEngine {
     this.masterGain = new Tone.Gain(0).toDestination();
     this.masterGain.connect(this.analyser);
 
+    // Clean dedicated bus for real mastered audio stems (e.g., Chamber)
+    this.customBus = new Tone.Gain(0).connect(this.masterGain);
+
+    // Synth bus with warm reverb + lowpass
+    this.synthBus = new Tone.Gain(1).connect(this.masterGain);
+
     this.masterReverb = new Tone.Reverb({
       decay: 5.2,
       preDelay: 0.04,
       wet: 0.45,
-    }).connect(this.masterGain);
+    }).connect(this.synthBus);
 
     this.masterFilter = new Tone.Filter({
       type: 'lowpass',
@@ -79,7 +122,7 @@ class TactileAudioEngine {
       Q: 0.8,
     }).connect(this.masterReverb);
 
-    // 5 Stem gains
+    // 5 Synth Stem gains
     this.stemGains.cello = new Tone.Gain(this.currentMix.cello * 0.4).connect(this.masterFilter);
     this.stemGains.rhodes = new Tone.Gain(this.currentMix.rhodes * 0.34).connect(this.masterFilter);
     this.stemGains.guitar = new Tone.Gain(this.currentMix.guitar * 0.32).connect(this.masterFilter);
@@ -113,7 +156,7 @@ class TactileAudioEngine {
     this.rhodesSynth.connect(rhodesChorus);
     rhodesChorus.connect(this.stemGains.rhodes);
 
-    // 3. Acoustic Guitar (gentle warm plucked nylon triangle/sine)
+    // 3. Acoustic Guitar
     this.guitarSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'triangle' },
       envelope: { attack: 0.015, decay: 1.1, sustain: 0.08, release: 1.6 },
@@ -122,7 +165,7 @@ class TactileAudioEngine {
     this.guitarSynth.connect(guitarBody);
     guitarBody.connect(this.stemGains.guitar);
 
-    // 4. Ambient Air (soft pink noise breath)
+    // 4. Ambient Air
     this.airNoise = new Tone.Noise('pink');
     const airFilter = new Tone.AutoFilter({
       frequency: 0.08,
@@ -133,7 +176,7 @@ class TactileAudioEngine {
     this.airNoise.connect(airFilter);
     airFilter.connect(this.stemGains.air);
 
-    // 5. Rain & Vinyl (delicate high-shelf rain texture)
+    // 5. Rain & Vinyl
     this.rainNoise = new Tone.Noise('brown');
     const rainHP = new Tone.Filter({ type: 'highpass', frequency: 620, rolloff: -12 });
     const rainLP = new Tone.Filter({ type: 'lowpass', frequency: 3400, rolloff: -12 });
@@ -141,15 +184,17 @@ class TactileAudioEngine {
     rainHP.connect(rainLP);
     rainLP.connect(this.stemGains.rain);
 
-    // Tactile Chime
+    // Tactile Chime (always connected to masterGain via gentle reverb)
+    const chimeReverb = new Tone.Reverb({ decay: 3.2, wet: 0.38 }).connect(this.masterGain);
     this.chimeSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sine' },
       envelope: { attack: 0.02, decay: 1.2, sustain: 0.1, release: 2.2 },
-    }).connect(this.masterReverb);
+    }).connect(chimeReverb);
 
-    // Musical loops reading dynamically from this.activePreset
+    // Musical loops reading dynamically from this.activePreset (when synth preset active)
     let celloStep = 0;
     const celloLoop = new Tone.Loop((time) => {
+      if (this.activePreset.customStems?.length) return;
       const chords = this.activePreset.celloChords;
       const chord = chords[celloStep % chords.length];
       this.celloSynth?.triggerAttackRelease(chord, '1m', time, 0.46);
@@ -158,6 +203,7 @@ class TactileAudioEngine {
 
     let rhodesStep = 0;
     const rhodesLoop = new Tone.Loop((time) => {
+      if (this.activePreset.customStems?.length) return;
       const voicings = this.activePreset.rhodesVoicings;
       const notes = voicings[rhodesStep % voicings.length];
       notes.forEach((n, idx) => {
@@ -168,6 +214,7 @@ class TactileAudioEngine {
 
     let guitarStep = 0;
     const guitarLoop = new Tone.Loop((time) => {
+      if (this.activePreset.customStems?.length) return;
       const arp = this.activePreset.guitarArp;
       const note = arp[guitarStep % arp.length];
       this.guitarSynth?.triggerAttackRelease(note, '8n', time, 0.24);
@@ -192,34 +239,135 @@ class TactileAudioEngine {
       transport.start('+0.05');
     }
     this.isPlaying = true;
-    const targetGain = this.isMuted ? 0 : 0.85;
+    const targetGain = this.isMuted ? 0 : 0.88;
     this.masterGain?.gain.rampTo(targetGain, 0.8);
+  }
+
+  private stopAllCustomStems(): void {
+    this.customPresetCache.forEach((stems) => {
+      stems.forEach((s) => {
+        try {
+          if (s.player.state === 'started') {
+            s.player.stop();
+          }
+        } catch {
+          // ignore
+        }
+      });
+    });
+    this.activeCustomPresetId = null;
+  }
+
+  private async activateCustomStems(preset: ArtistPreset): Promise<void> {
+    if (!this.initialized || !this.customBus || !preset.customStems?.length) return;
+
+    // Already playing this custom preset
+    if (this.activeCustomPresetId === preset.id) {
+      this.synthBus?.gain.rampTo(0, 0.25);
+      this.customBus.gain.rampTo(1, 0.35);
+      return;
+    }
+
+    // Crossfade synth bus out smoothly
+    this.synthBus?.gain.rampTo(0, 0.35);
+    this.stopAllCustomStems();
+
+    let loaded = this.customPresetCache.get(preset.id);
+    if (!loaded) {
+      this.setLoadingStems(true);
+      try {
+        const items: LoadedCustomStem[] = await Promise.all(
+          preset.customStems.map(
+            (stemDef) =>
+              new Promise<LoadedCustomStem>((resolve, reject) => {
+                const gain = new Tone.Gain((this.currentMix[stemDef.id] ?? 0.8) * 0.92).connect(
+                  this.customBus!
+                );
+                const player = new Tone.Player({
+                  url: assetPath(stemDef.audioPath),
+                  loop: true,
+                  autostart: false,
+                  onload: () => resolve({ id: stemDef.id, player, gain }),
+                  onerror: (err) => reject(err),
+                }).connect(gain);
+              })
+          )
+        );
+        this.customPresetCache.set(preset.id, items);
+        loaded = items;
+      } catch {
+        this.setLoadingStems(false);
+        return;
+      } finally {
+        this.setLoadingStems(false);
+      }
+    }
+
+    // Verify user didn't switch presets while buffers were loading
+    if (this.activePreset.id !== preset.id || !loaded) return;
+
+    // Sample-accurate synchronized start for all 4 stems!
+    const syncStart = Tone.now() + 0.08;
+    loaded.forEach((s) => {
+      s.gain.gain.value = (this.currentMix[s.id] ?? 0.8) * 0.92;
+      if (s.player.state === 'started') {
+        s.player.stop();
+      }
+      s.player.start(syncStart);
+    });
+
+    this.activeCustomPresetId = preset.id;
+    this.customBus.gain.rampTo(1, 0.45);
   }
 
   public setArtistPreset(presetId: ArtistPresetId, applyDefaultMix = true): void {
     this.activePreset = getArtistPreset(presetId);
-    if (this.initialized) {
-      Tone.getTransport().bpm.rampTo(this.activePreset.bpm, 0.6);
-    }
     if (applyDefaultMix) {
       this.setMix(this.activePreset.defaultMix);
+    }
+
+    if (!this.initialized) return;
+
+    Tone.getTransport().bpm.rampTo(this.activePreset.bpm, 0.6);
+
+    if (this.activePreset.customStems?.length) {
+      void this.activateCustomStems(this.activePreset);
+    } else {
+      // Switch cleanly back to synthesized preset
+      this.customBus?.gain.rampTo(0, 0.35);
+      setTimeout(() => {
+        if (!this.activePreset.customStems?.length) {
+          this.stopAllCustomStems();
+        }
+      }, 380);
+      this.synthBus?.gain.rampTo(1, 0.45);
     }
   }
 
   public setMix(mix: StemMix): void {
     this.currentMix = { ...mix };
     if (!this.initialized) return;
-    this.stemGains.cello?.gain.rampTo(mix.cello * 0.4, 0.25);
-    this.stemGains.rhodes?.gain.rampTo(mix.rhodes * 0.34, 0.25);
-    this.stemGains.guitar?.gain.rampTo(mix.guitar * 0.32, 0.25);
-    this.stemGains.air?.gain.rampTo(mix.air * 0.14, 0.25);
-    this.stemGains.rain?.gain.rampTo(mix.rain * 0.15, 0.25);
+
+    // Update synth stems
+    this.stemGains.cello?.gain.rampTo(mix.cello * 0.4, 0.2);
+    this.stemGains.rhodes?.gain.rampTo(mix.rhodes * 0.34, 0.2);
+    this.stemGains.guitar?.gain.rampTo(mix.guitar * 0.32, 0.2);
+    this.stemGains.air?.gain.rampTo(mix.air * 0.14, 0.2);
+    this.stemGains.rain?.gain.rampTo(mix.rain * 0.15, 0.2);
+
+    // Update active custom audio stems (e.g., Chamber's 4 real tracks)
+    if (this.activeCustomPresetId) {
+      const customStems = this.customPresetCache.get(this.activeCustomPresetId);
+      customStems?.forEach((s) => {
+        s.gain.gain.rampTo((mix[s.id] ?? 0) * 0.92, 0.16);
+      });
+    }
   }
 
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
     if (!this.initialized || !this.masterGain) return;
-    this.masterGain.gain.rampTo(muted ? 0 : 0.85, 0.3);
+    this.masterGain.gain.rampTo(muted ? 0 : 0.88, 0.3);
   }
 
   public applyAtmosphere(xNorm: number, yNorm: number): void {
@@ -262,11 +410,11 @@ class TactileAudioEngine {
     const ok = await this.ensureStarted();
     if (!ok || this.isMuted) return;
     const boost: StemMix = {
-      cello: stem === 'cello' ? 0.92 : Math.max(0.28, this.currentMix.cello * 0.74),
-      rhodes: stem === 'rhodes' ? 0.92 : Math.max(0.28, this.currentMix.rhodes * 0.74),
-      guitar: stem === 'guitar' ? 0.92 : Math.max(0.22, this.currentMix.guitar * 0.74),
-      air: stem === 'air' ? 0.92 : Math.max(0.28, this.currentMix.air * 0.75),
-      rain: stem === 'rain' ? 0.92 : Math.max(0.22, this.currentMix.rain * 0.75),
+      cello: stem === 'cello' ? 0.94 : Math.max(0.28, this.currentMix.cello * 0.72),
+      rhodes: stem === 'rhodes' ? 0.94 : Math.max(0.28, this.currentMix.rhodes * 0.72),
+      guitar: stem === 'guitar' ? 0.94 : Math.max(0.22, this.currentMix.guitar * 0.72),
+      air: stem === 'air' ? 0.94 : Math.max(0.28, this.currentMix.air * 0.72),
+      rain: stem === 'rain' ? 0.94 : Math.max(0.22, this.currentMix.rain * 0.72),
     };
     this.setMix(boost);
     this.playGiveBackChord(stem);

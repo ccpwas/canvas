@@ -59,7 +59,12 @@ export function resolveSceneImagePath(
 
 export type TextureId = 'indigo' | 'amber' | 'cream' | 'silver';
 export type StemId = 'cello' | 'rhodes' | 'air' | 'guitar' | 'rain';
-export type ArtistPresetId = 'hana-tokyo' | 'sora-hk' | 'lukas-lisbon' | 'elin-reykjavik';
+export type ArtistPresetId =
+  | 'chamber'
+  | 'hana-tokyo'
+  | 'sora-hk'
+  | 'lukas-lisbon'
+  | 'elin-reykjavik';
 
 export interface StemMix {
   cello: number; // 0..1
@@ -67,6 +72,13 @@ export interface StemMix {
   air: number; // 0..1
   guitar: number; // 0..1
   rain: number; // 0..1
+}
+
+export interface CustomStemDef {
+  id: StemId;
+  label: string;
+  subtitle: string;
+  audioPath: string;
 }
 
 export interface ArtistPreset {
@@ -81,6 +93,8 @@ export interface ArtistPreset {
   celloChords: string[][];
   rhodesVoicings: string[][];
   guitarArp: string[];
+  /** Exclusive real audio stems for this preset; when set, UI only shows these stems */
+  customStems?: CustomStemDef[];
 }
 
 export interface CanvasPatch {
@@ -194,6 +208,45 @@ export const CITY_DISPLAY_NAMES: Record<string, string> = {
 
 export const ARTIST_PRESETS: ArtistPreset[] = [
   {
+    id: 'chamber',
+    artistName: 'Chamber',
+    city: 'Hong Kong',
+    trackTitle: 'Chamber Sessions',
+    mood: '4 Studio Stems · Exclusive',
+    bpm: 84,
+    credit: 'Sound by Chamber — Hong Kong',
+    defaultMix: { rhodes: 0.85, air: 0.78, cello: 0.82, rain: 0.72, guitar: 0 },
+    celloChords: [['A2', 'E3']],
+    rhodesVoicings: [['A3', 'C4', 'E4', 'G4']],
+    guitarArp: ['E4'],
+    customStems: [
+      {
+        id: 'rhodes',
+        label: 'Rhodes Chords',
+        subtitle: 'Warm electric piano chords',
+        audioPath: '/audio/chamber/stem_rhodes_chords.mp3',
+      },
+      {
+        id: 'air',
+        label: 'Sample Bed',
+        subtitle: 'Textured ambient sample layer',
+        audioPath: '/audio/chamber/stem_sample_bed.mp3',
+      },
+      {
+        id: 'cello',
+        label: 'Sub Bass',
+        subtitle: 'Deep foundational sub bass',
+        audioPath: '/audio/chamber/stem_sub_bass.mp3',
+      },
+      {
+        id: 'rain',
+        label: 'Minimal Perc',
+        subtitle: 'Subtle rhythmic percussion',
+        audioPath: '/audio/chamber/stem_minimal_perc.mp3',
+      },
+    ],
+  },
+  {
     id: 'hana-tokyo',
     artistName: 'Hana K.',
     city: 'Tokyo',
@@ -289,6 +342,18 @@ export const ARTIST_PRESETS: ArtistPreset[] = [
 
 export function getArtistPreset(id: ArtistPresetId): ArtistPreset {
   return ARTIST_PRESETS.find((p) => p.id === id) ?? ARTIST_PRESETS[0];
+}
+
+export function getActiveStemOptions(presetId: ArtistPresetId): StemOption[] {
+  const preset = getArtistPreset(presetId);
+  if (preset.customStems && preset.customStems.length > 0) {
+    return preset.customStems.map((s) => ({
+      id: s.id,
+      label: s.label,
+      subtitle: s.subtitle,
+    }));
+  }
+  return STEM_OPTIONS;
 }
 
 export const SCENE_META: Record<

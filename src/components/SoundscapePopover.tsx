@@ -1,13 +1,14 @@
 'use client';
 
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Disc3, Star, X } from 'lucide-react';
+import { Disc3, Loader2, Star, X } from 'lucide-react';
 import { audioEngine } from '@/lib/audioEngine';
 import {
   ARTIST_PRESETS,
   ArtistPresetId,
-  STEM_OPTIONS,
+  getActiveStemOptions,
+  getArtistPreset,
   StemId,
   StemMix,
 } from '@/lib/types';
@@ -39,6 +40,15 @@ export function SoundscapePopover({
 }: SoundscapePopoverProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const countedRef = useRef(false);
+  const [isLoadingStems, setIsLoadingStems] = useState(false);
+
+  const activePreset = getArtistPreset(activeArtistId);
+  const activeStemOptions = getActiveStemOptions(activeArtistId);
+  const isStudioStems = Boolean(activePreset.customStems?.length);
+
+  useEffect(() => {
+    return audioEngine.subscribeLoading(setIsLoadingStems);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -84,14 +94,16 @@ export function SoundscapePopover({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.97 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed left-4 right-4 bottom-[164px] md:left-7 md:right-auto md:bottom-[92px] md:w-[336px] max-h-[68vh] overflow-y-auto z-30 rounded-[24px] bg-[#141820]/90 backdrop-blur-2xl border border-white/15 shadow-[0_24px_65px_rgba(0,0,0,0.68)] p-5 text-white"
+          className="fixed left-4 right-4 bottom-[164px] md:left-7 md:right-auto md:bottom-[92px] md:w-[348px] max-h-[70vh] overflow-y-auto z-30 rounded-[24px] bg-[#141820]/90 backdrop-blur-2xl border border-white/15 shadow-[0_24px_65px_rgba(0,0,0,0.68)] p-5 text-white"
         >
           <div className="flex items-center justify-between mb-3.5">
             <h2 className="text-[16px] font-medium text-white tracking-tight">
               Indie Soundscape
             </h2>
             <div className="flex items-center gap-2">
-              <span className="text-[10.5px] text-white/50">5 Stems · Synced</span>
+              <span className="text-[10.5px] text-white/50">
+                {activeStemOptions.length} Stems · {isStudioStems ? 'Studio Audio' : 'Synced'}
+              </span>
               <button
                 id="soundscape-popover-close"
                 type="button"
@@ -110,26 +122,41 @@ export function SoundscapePopover({
               <Disc3 className="w-3.5 h-3.5 text-[#F5A64B]" />
               <span>Artist Soundscape Presets</span>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               {ARTIST_PRESETS.map((preset) => {
-                const isActive = preset.id === activeArtistId;
+                const isSelected = preset.id === activeArtistId;
+                const isExclusiveAudio = Boolean(preset.customStems?.length);
                 return (
                   <button
                     key={preset.id}
                     id={`artist-preset-${preset.id}`}
                     type="button"
                     onClick={() => handlePresetClick(preset.id)}
-                    className={`rounded-xl px-2.5 py-2 text-left border transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-[#2C2620]/85 border-[#F5A64B]/80 shadow-[0_0_16px_rgba(245,166,75,0.22)]'
+                    className={`text-left px-3 py-2 rounded-[14px] border transition-all cursor-pointer ${
+                      isExclusiveAudio ? 'col-span-2' : ''
+                    } ${
+                      isSelected
+                        ? 'bg-[#2C261F]/90 border-[#F5A64B]/80 shadow-[0_0_16px_rgba(245,166,75,0.22)]'
                         : 'bg-white/5 hover:bg-white/10 border-white/10'
                     }`}
                   >
-                    <div className="text-[12px] font-medium text-white truncate">
-                      {preset.artistName}
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[12.5px] font-medium text-white truncate">
+                        {preset.artistName}
+                      </span>
+                      {isExclusiveAudio ? (
+                        <span className="text-[9.5px] font-medium px-2 py-0.5 rounded-full bg-[#F5A64B]/20 text-[#FFE2B4] shrink-0">
+                          4 Live Stems
+                        </span>
+                      ) : (
+                        <span className="text-[10px] text-white/45 shrink-0">
+                          {preset.city}
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[10.5px] text-white/55 truncate">
-                      {preset.trackTitle} · {preset.city}
+                    <div className="text-[10.5px] text-[#F5A64B]/90 truncate mt-0.5">
+                      {preset.trackTitle}
+                      {isExclusiveAudio ? ` · ${preset.city}` : ''}
                     </div>
                   </button>
                 );
@@ -137,43 +164,41 @@ export function SoundscapePopover({
             </div>
           </div>
 
-          {/* 5 Instrument / Texture Sliders */}
-          <div className="space-y-3.5 pt-2 border-t border-white/10">
-            {STEM_OPTIONS.map((row) => {
-              const val = stemMix[row.id] ?? 0.5;
+          {isLoadingStems && (
+            <div className="mb-3 flex items-center gap-2 px-3 py-2 rounded-xl bg-[#F5A64B]/12 border border-[#F5A64B]/30 text-[11.5px] text-[#FFE2B4]">
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F5A64B] shrink-0" />
+              <span>Loading {activePreset.artistName} studio stems…</span>
+            </div>
+          )}
+
+          {/* Dynamic Stem Sliders (4 Exclusive Instruments for Chamber, 5 Synth Stems for others) */}
+          <div className="space-y-3.5">
+            {activeStemOptions.map((stem) => {
+              const val = stemMix[stem.id] ?? 0;
               const pct = Math.round(val * 100);
               return (
-                <div key={row.id} className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label
-                      htmlFor={`popover-slider-${row.id}`}
-                      className="text-[12.5px] text-white/90 font-normal"
-                    >
-                      {row.label}
-                    </label>
-                    <span className="text-[10.5px] tabular-nums text-white/45">{pct}%</span>
+                <div key={`${activeArtistId}-${stem.id}`} className="flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between text-[13px]">
+                    <span className="text-white/90 font-medium">{stem.label}</span>
+                    <span className="text-[11px] tabular-nums text-white/45">{pct}%</span>
                   </div>
-
-                  <div className="relative flex items-center h-5">
-                    <div className="w-full h-[4px] rounded-full bg-white/16 overflow-hidden">
+                  <div className="relative h-5 flex items-center">
+                    <div className="w-full h-[3px] rounded-full bg-white/15 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#E89A3C] via-[#F5A64B] to-[#FFE2B4]"
-                        style={{
-                          width: `${pct}%`,
-                          boxShadow: '0 0 10px rgba(245, 166, 75, 0.72)',
-                        }}
+                        className="h-full rounded-full bg-gradient-to-r from-[#D98829] to-[#F5A64B] shadow-[0_0_12px_rgba(245,166,75,0.85)]"
+                        style={{ width: `${pct}%` }}
                       />
                     </div>
                     <input
-                      id={`popover-slider-${row.id}`}
+                      id={`stem-slider-${stem.id}`}
+                      aria-label={stem.label}
                       type="range"
                       min={0}
                       max={1}
                       step={0.01}
                       value={val}
-                      onChange={(e) => handleSlider(row.id, parseFloat(e.target.value))}
-                      className="amber-slider absolute inset-0 w-full h-full cursor-pointer"
-                      aria-label={row.label}
+                      onChange={(e) => handleSlider(stem.id, parseFloat(e.target.value))}
+                      className="amber-range absolute inset-0 w-full cursor-pointer"
                     />
                   </div>
                 </div>
@@ -181,12 +206,15 @@ export function SoundscapePopover({
             })}
           </div>
 
-          <div className="mt-4 pt-3 border-t border-white/10 flex items-center gap-2 text-[11.5px] text-white/75">
-            <Star className="w-3.5 h-3.5 text-[#F5A64B] fill-[#F5A64B] shrink-0 drop-shadow-[0_0_6px_rgba(245,166,75,0.65)]" />
-            <span className="truncate">
-              <strong className="text-white font-medium tabular-nums">{healingPlays}</strong>{' '}
-              Healing Plays · Supporting Indie Artists
-            </span>
+          <div className="mt-4 pt-3.5 border-t border-white/10">
+            <div className="text-[12px] text-white/75 flex items-center justify-between">
+              <span>{activePreset.artistName}</span>
+              <span className="text-white/45 text-[11px]">{activePreset.mood}</span>
+            </div>
+            <div className="mt-1.5 flex items-center gap-1.5 text-[11.5px] text-white/60">
+              <Star className="w-3.5 h-3.5 text-[#F5A64B] fill-[#F5A64B]" />
+              <span>{healingPlays} Healing Plays · 25% artist royalties</span>
+            </div>
           </div>
         </motion.div>
       )}
