@@ -1,11 +1,11 @@
 import * as Tone from 'tone';
-import { StemId, StemMix } from './types';
+import { ArtistPreset, ArtistPresetId, getArtistPreset, StemId, StemMix } from './types';
 
 /**
- * Modular 80 BPM Tone.js ambient soundscape engine.
- * Synthesizes 3 warm, harmonic stems in A minor / C major pentatonic
- * with zero external audio file dependencies. Designed so real indie
- * artist .mp3/.wav URLs can be swapped into stem channels in Phase 2.
+ * V3 Modular Multi-Artist Tone.js Ambient Soundscape Engine.
+ * Synthesizes 5 musical stems (Soft Cello, Warm Rhodes, Acoustic Guitar,
+ * Ambient Air, Rain & Vinyl) synced to Tone.Transport, with live indie artist
+ * preset switching (tempo, chord palette, and mix).
  */
 class TactileAudioEngine {
   private initialized = false;
@@ -22,16 +22,20 @@ class TactileAudioEngine {
     cello: null,
     rhodes: null,
     air: null,
+    guitar: null,
+    rain: null,
   };
 
   private celloSynth: Tone.PolySynth | null = null;
   private rhodesSynth: Tone.PolySynth | null = null;
+  private guitarSynth: Tone.PolySynth | null = null;
   private airNoise: Tone.Noise | null = null;
-  private airFilter: Tone.AutoFilter | null = null;
+  private rainNoise: Tone.Noise | null = null;
   private chimeSynth: Tone.PolySynth | null = null;
 
   private loops: Tone.Loop[] = [];
-  private currentMix: StemMix = { cello: 0.78, rhodes: 0.68, air: 0.82 };
+  private activePreset: ArtistPreset = getArtistPreset('hana-tokyo');
+  private currentMix: StemMix = { ...this.activePreset.defaultMix };
   private filterNorm = 0.65;
   private reverbNorm = 0.52;
 
@@ -56,126 +60,121 @@ class TactileAudioEngine {
 
   private async setupGraph(): Promise<void> {
     const transport = Tone.getTransport();
-    transport.bpm.value = 80;
+    transport.bpm.value = this.activePreset.bpm;
 
     this.analyser = new Tone.Analyser('fft', 32);
     this.masterGain = new Tone.Gain(0).toDestination();
     this.masterGain.connect(this.analyser);
 
     this.masterReverb = new Tone.Reverb({
-      decay: 5.5,
+      decay: 5.2,
       preDelay: 0.04,
       wet: 0.45,
     }).connect(this.masterGain);
 
     this.masterFilter = new Tone.Filter({
       type: 'lowpass',
-      frequency: 1850,
+      frequency: 1950,
       rolloff: -12,
       Q: 0.8,
     }).connect(this.masterReverb);
 
-    // Stem gains
-    this.stemGains.cello = new Tone.Gain(this.currentMix.cello * 0.42).connect(this.masterFilter);
-    this.stemGains.rhodes = new Tone.Gain(this.currentMix.rhodes * 0.36).connect(this.masterFilter);
-    this.stemGains.air = new Tone.Gain(this.currentMix.air * 0.16).connect(this.masterFilter);
+    // 5 Stem gains
+    this.stemGains.cello = new Tone.Gain(this.currentMix.cello * 0.4).connect(this.masterFilter);
+    this.stemGains.rhodes = new Tone.Gain(this.currentMix.rhodes * 0.34).connect(this.masterFilter);
+    this.stemGains.guitar = new Tone.Gain(this.currentMix.guitar * 0.32).connect(this.masterFilter);
+    this.stemGains.air = new Tone.Gain(this.currentMix.air * 0.14).connect(this.masterFilter);
+    this.stemGains.rain = new Tone.Gain(this.currentMix.rain * 0.15).connect(this.masterFilter);
 
-    // 1. Soft Cello — warm bowed pad in A minor / C major
+    // 1. Soft Cello
     this.celloSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'fatsawtooth', count: 3, spread: 18 },
-      envelope: {
-        attack: 1.6,
-        decay: 0.8,
-        sustain: 0.75,
-        release: 2.8,
-      },
+      envelope: { attack: 1.5, decay: 0.8, sustain: 0.75, release: 2.8 },
     });
-    const celloWarmth = new Tone.Filter({ type: 'lowpass', frequency: 680, rolloff: -24 });
+    const celloWarmth = new Tone.Filter({ type: 'lowpass', frequency: 660, rolloff: -24 });
     this.celloSynth.connect(celloWarmth);
     celloWarmth.connect(this.stemGains.cello);
 
-    // 2. Warm Rhodes — mellow electric piano voicings
+    // 2. Warm Rhodes
     this.rhodesSynth = new Tone.PolySynth(Tone.FMSynth, {
       harmonicity: 2,
-      modulationIndex: 1.4,
+      modulationIndex: 1.35,
       oscillator: { type: 'sine' },
       modulation: { type: 'triangle' },
-      envelope: {
-        attack: 0.06,
-        decay: 1.4,
-        sustain: 0.35,
-        release: 2.4,
-      },
-      modulationEnvelope: {
-        attack: 0.04,
-        decay: 0.6,
-        sustain: 0.1,
-        release: 1.2,
-      },
+      envelope: { attack: 0.05, decay: 1.4, sustain: 0.32, release: 2.2 },
+      modulationEnvelope: { attack: 0.04, decay: 0.6, sustain: 0.1, release: 1.2 },
     });
     const rhodesChorus = new Tone.Chorus({
-      frequency: 0.5,
+      frequency: 0.45,
       delayTime: 3.2,
-      depth: 0.45,
-      wet: 0.35,
+      depth: 0.42,
+      wet: 0.32,
     }).start();
     this.rhodesSynth.connect(rhodesChorus);
     rhodesChorus.connect(this.stemGains.rhodes);
 
-    // 3. Ambient Air — gentle pink noise sculpted through slow resonant filter
+    // 3. Acoustic Guitar (gentle warm plucked nylon triangle/sine)
+    this.guitarSynth = new Tone.PolySynth(Tone.Synth, {
+      oscillator: { type: 'triangle' },
+      envelope: { attack: 0.015, decay: 1.1, sustain: 0.08, release: 1.6 },
+    });
+    const guitarBody = new Tone.Filter({ type: 'lowpass', frequency: 1450, rolloff: -12 });
+    this.guitarSynth.connect(guitarBody);
+    guitarBody.connect(this.stemGains.guitar);
+
+    // 4. Ambient Air (soft pink noise breath)
     this.airNoise = new Tone.Noise('pink');
-    this.airFilter = new Tone.AutoFilter({
+    const airFilter = new Tone.AutoFilter({
       frequency: 0.08,
       baseFrequency: 240,
-      octaves: 2.4,
+      octaves: 2.2,
       filter: { type: 'bandpass', Q: 1.2, rolloff: -12 },
     }).start();
-    this.airNoise.connect(this.airFilter);
-    this.airFilter.connect(this.stemGains.air);
+    this.airNoise.connect(airFilter);
+    airFilter.connect(this.stemGains.air);
 
-    // 4. Tactile Chime — delicate harmonic note on Take Piece / Give Back
+    // 5. Rain & Vinyl (delicate high-shelf rain texture)
+    this.rainNoise = new Tone.Noise('brown');
+    const rainHP = new Tone.Filter({ type: 'highpass', frequency: 620, rolloff: -12 });
+    const rainLP = new Tone.Filter({ type: 'lowpass', frequency: 3400, rolloff: -12 });
+    this.rainNoise.connect(rainHP);
+    rainHP.connect(rainLP);
+    rainLP.connect(this.stemGains.rain);
+
+    // Tactile Chime
     this.chimeSynth = new Tone.PolySynth(Tone.Synth, {
       oscillator: { type: 'sine' },
-      envelope: {
-        attack: 0.02,
-        decay: 1.2,
-        sustain: 0.1,
-        release: 2.2,
-      },
+      envelope: { attack: 0.02, decay: 1.2, sustain: 0.1, release: 2.2 },
     }).connect(this.masterReverb);
 
-    // Musical loops synced to 80 BPM (A minor / C major pentatonic)
-    const celloChords = [
-      ['A2', 'E3'],
-      ['F2', 'C3'],
-      ['C2', 'G2'],
-      ['G2', 'D3'],
-    ];
+    // Musical loops reading dynamically from this.activePreset
     let celloStep = 0;
     const celloLoop = new Tone.Loop((time) => {
-      const chord = celloChords[celloStep % celloChords.length];
-      this.celloSynth?.triggerAttackRelease(chord, '1m', time, 0.48);
+      const chords = this.activePreset.celloChords;
+      const chord = chords[celloStep % chords.length];
+      this.celloSynth?.triggerAttackRelease(chord, '1m', time, 0.46);
       celloStep += 1;
     }, '2m');
 
-    const rhodesVoicings = [
-      ['A3', 'C4', 'E4', 'G4'],
-      ['F3', 'A3', 'C4', 'E4'],
-      ['C3', 'G3', 'B3', 'D4'],
-      ['G3', 'B3', 'D4', 'E4'],
-      ['A3', 'D4', 'E4'],
-      ['E3', 'G3', 'C4', 'D4'],
-    ];
     let rhodesStep = 0;
     const rhodesLoop = new Tone.Loop((time) => {
-      const notes = rhodesVoicings[rhodesStep % rhodesVoicings.length];
+      const voicings = this.activePreset.rhodesVoicings;
+      const notes = voicings[rhodesStep % voicings.length];
       notes.forEach((n, idx) => {
-        this.rhodesSynth?.triggerAttackRelease(n, '2n', time + idx * 0.09, 0.34);
+        this.rhodesSynth?.triggerAttackRelease(n, '2n', time + idx * 0.09, 0.32);
       });
       rhodesStep += 1;
     }, '1m');
 
-    this.loops = [celloLoop, rhodesLoop];
+    let guitarStep = 0;
+    const guitarLoop = new Tone.Loop((time) => {
+      const arp = this.activePreset.guitarArp;
+      const note = arp[guitarStep % arp.length];
+      this.guitarSynth?.triggerAttackRelease(note, '8n', time, 0.24);
+      guitarStep += 1;
+    }, '4n');
+
+    this.loops = [celloLoop, rhodesLoop, guitarLoop];
     this.applyAtmosphere(this.filterNorm, this.reverbNorm);
     this.initialized = true;
   }
@@ -186,6 +185,9 @@ class TactileAudioEngine {
     if (this.airNoise && this.airNoise.state !== 'started') {
       this.airNoise.start();
     }
+    if (this.rainNoise && this.rainNoise.state !== 'started') {
+      this.rainNoise.start();
+    }
     if (transport.state !== 'started') {
       transport.start('+0.05');
     }
@@ -194,29 +196,36 @@ class TactileAudioEngine {
     this.masterGain?.gain.rampTo(targetGain, 0.8);
   }
 
+  public setArtistPreset(presetId: ArtistPresetId, applyDefaultMix = true): void {
+    this.activePreset = getArtistPreset(presetId);
+    if (this.initialized) {
+      Tone.getTransport().bpm.rampTo(this.activePreset.bpm, 0.6);
+    }
+    if (applyDefaultMix) {
+      this.setMix(this.activePreset.defaultMix);
+    }
+  }
+
   public setMix(mix: StemMix): void {
     this.currentMix = { ...mix };
     if (!this.initialized) return;
-    this.stemGains.cello?.gain.rampTo(mix.cello * 0.42, 0.25);
-    this.stemGains.rhodes?.gain.rampTo(mix.rhodes * 0.36, 0.25);
-    this.stemGains.air?.gain.rampTo(mix.air * 0.16, 0.25);
+    this.stemGains.cello?.gain.rampTo(mix.cello * 0.4, 0.25);
+    this.stemGains.rhodes?.gain.rampTo(mix.rhodes * 0.34, 0.25);
+    this.stemGains.guitar?.gain.rampTo(mix.guitar * 0.32, 0.25);
+    this.stemGains.air?.gain.rampTo(mix.air * 0.14, 0.25);
+    this.stemGains.rain?.gain.rampTo(mix.rain * 0.15, 0.25);
   }
 
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
     if (!this.initialized || !this.masterGain) return;
-    this.masterGain.gain.rampTo(muted ? 0 : 0.85, 0.35);
-  }
-
-  public getIsActive(): boolean {
-    return this.initialized && this.isPlaying && !this.isMuted;
+    this.masterGain.gain.rampTo(muted ? 0 : 0.85, 0.3);
   }
 
   public applyAtmosphere(xNorm: number, yNorm: number): void {
     this.filterNorm = Math.max(0, Math.min(1, xNorm));
     this.reverbNorm = Math.max(0, Math.min(1, yNorm));
     if (!this.initialized) return;
-    // Map xNorm (0..1) -> 380 Hz .. 4600 Hz (exponential feel)
     const freq = 380 * Math.pow(12, this.filterNorm);
     this.masterFilter?.frequency.rampTo(freq, 0.18);
     if (this.masterReverb) {
@@ -240,7 +249,9 @@ class TactileAudioEngine {
     const chordMap: Record<StemId, string[]> = {
       rhodes: ['C4', 'E4', 'G4', 'B4'],
       cello: ['A3', 'E4', 'A4', 'C5'],
+      guitar: ['D4', 'A4', 'D5', 'F5'],
       air: ['G3', 'D4', 'A4', 'E5'],
+      rain: ['E4', 'G4', 'B4', 'D5'],
     };
     chordMap[stem].forEach((note, i) => {
       this.chimeSynth?.triggerAttackRelease(note, '2n', now + i * 0.08, 0.22);
@@ -251,9 +262,11 @@ class TactileAudioEngine {
     const ok = await this.ensureStarted();
     if (!ok || this.isMuted) return;
     const boost: StemMix = {
-      cello: stem === 'cello' ? 0.92 : Math.max(0.32, this.currentMix.cello * 0.72),
-      rhodes: stem === 'rhodes' ? 0.92 : Math.max(0.32, this.currentMix.rhodes * 0.72),
-      air: stem === 'air' ? 0.92 : Math.max(0.35, this.currentMix.air * 0.75),
+      cello: stem === 'cello' ? 0.92 : Math.max(0.28, this.currentMix.cello * 0.74),
+      rhodes: stem === 'rhodes' ? 0.92 : Math.max(0.28, this.currentMix.rhodes * 0.74),
+      guitar: stem === 'guitar' ? 0.92 : Math.max(0.22, this.currentMix.guitar * 0.74),
+      air: stem === 'air' ? 0.92 : Math.max(0.28, this.currentMix.air * 0.75),
+      rain: stem === 'rain' ? 0.92 : Math.max(0.22, this.currentMix.rain * 0.75),
     };
     this.setMix(boost);
     this.playGiveBackChord(stem);
@@ -261,28 +274,24 @@ class TactileAudioEngine {
 
   public getWaveformBars(count = 7): number[] {
     if (!this.initialized || !this.analyser || this.isMuted || !this.isPlaying) {
-      // Gentle breathing idle values
       const t = Date.now() * 0.0025;
       return Array.from({ length: count }, (_, i) => {
         const centerDist = Math.abs(i - (count - 1) / 2) / (count / 2);
-        return Math.max(0.18, (0.45 - centerDist * 0.22) + Math.sin(t + i * 0.8) * 0.12);
+        return Math.max(0.18, 0.42 - centerDist * 0.2 + Math.sin(t + i * 0.8) * 0.1);
       });
     }
     const values = this.analyser.getValue() as Float32Array;
     const bars: number[] = [];
     for (let i = 0; i < count; i++) {
-      const idx = Math.min(values.length - 1, Math.floor((i / count) * (values.length * 0.6)) + 1);
+      const idx = Math.min(
+        values.length - 1,
+        Math.floor((i / count) * (values.length * 0.6)) + 1
+      );
       const db = values[idx];
-      // db roughly -100 .. -18
       const norm = Number.isFinite(db) ? Math.max(0.16, Math.min(1, (db + 88) / 56)) : 0.25;
       bars.push(norm);
     }
     return bars;
-  }
-
-  public getAverageAmplitude(): number {
-    const bars = this.getWaveformBars(8);
-    return bars.reduce((a, b) => a + b, 0) / bars.length;
   }
 }
 

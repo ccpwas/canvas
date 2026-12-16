@@ -3,38 +3,80 @@ import {
   ARTIST_CREDIT,
   CanvasPatch,
   DiaryMemory,
+  getArtistPreset,
   SCENE_META,
   SceneId,
   StemId,
+  StemMix,
   TextureId,
 } from './types';
 
-const STORAGE_KEY = 'tactile_canvas_state_v2_real';
+const STORAGE_KEY = 'tactile_canvas_state_v3';
 
-export const BLOCKED_WORDS = [
-  'kill',
+// Layer 3 Crisis Support signals (English & Traditional/Simplified Chinese)
+const CRISIS_KEYWORDS = [
   'suicide',
-  'die',
-  'hate',
+  'kill myself',
+  'end my life',
+  'want to die',
+  'wanna die',
+  'hurt myself',
+  'self harm',
+  'self-harm',
+  'no reason to live',
+  'end it all',
+  '自殺',
+  '自杀',
+  '不想活',
+  '想死',
+  '輕生',
+  '轻生',
+  '傷害自己',
+  '伤害自己',
+];
+
+// Layer 1 Abusive / harassment filter
+const ABUSIVE_KEYWORDS = [
+  'kill you',
+  'go die',
+  'hate you',
   'stupid',
   'worthless',
   'idiot',
   'abuse',
   'hurt yourself',
+  'shut up',
 ];
 
-export function checkNoteModeration(text: string): { ok: boolean; message?: string } {
+export interface ModerationResult {
+  ok: boolean;
+  severity: 'ok' | 'abusive' | 'crisis';
+  message?: string;
+}
+
+export function checkNoteModeration(text: string): ModerationResult {
   const lower = text.toLowerCase();
-  for (const word of BLOCKED_WORDS) {
+  for (const phrase of CRISIS_KEYWORDS) {
+    if (lower.includes(phrase)) {
+      return {
+        ok: false,
+        severity: 'crisis',
+        message:
+          'You don’t have to carry this alone. Your note was kept private—if tonight feels too heavy, real people are ready to listen right now.',
+      };
+    }
+  }
+  for (const word of ABUSIVE_KEYWORDS) {
     if (lower.includes(word)) {
       return {
         ok: false,
+        severity: 'abusive',
         message:
           'Let’s keep this shared space gentle. Please rephrase with a softer or more supportive note.',
       };
     }
   }
-  return { ok: true };
+  return { ok: true, severity: 'ok' };
 }
 
 export function createInitialGlobalPatches(): CanvasPatch[] {
@@ -42,14 +84,14 @@ export function createInitialGlobalPatches(): CanvasPatch[] {
     {
       id: 'patch-hk-1',
       city: 'HK',
-      sceneId: 'tokyo-rain-alley',
+      sceneId: 'hk-tram-rain',
       texture: 'indigo',
-      stem: 'air',
+      stem: 'rain',
       note: 'Rain on the harbour glass, finally quiet.',
       timestamp: '2026-10-09T21:14:00Z',
       seed: 101,
-      artistCredit: ARTIST_CREDIT,
-      mix: { cello: 0.45, rhodes: 0.55, air: 0.85 },
+      artistCredit: 'Sound by Sora T. — Hong Kong',
+      mix: { cello: 0.72, rhodes: 0.55, air: 0.8, guitar: 0.35, rain: 0.78 },
     },
     {
       id: 'patch-tokyo-2',
@@ -61,43 +103,39 @@ export function createInitialGlobalPatches(): CanvasPatch[] {
       timestamp: '2026-10-10T15:40:00Z',
       seed: 204,
       artistCredit: ARTIST_CREDIT,
-      mix: { cello: 0.58, rhodes: 0.82, air: 0.62 },
+      mix: { cello: 0.58, rhodes: 0.82, air: 0.62, guitar: 0.4, rain: 0.45 },
     },
     {
       id: 'patch-london-3',
       city: 'London',
       sceneId: 'lisbon-tram',
       texture: 'cream',
-      stem: 'cello',
+      stem: 'guitar',
       note: 'Fog lifting over the river, taking one slow step.',
       timestamp: '2026-10-11T07:22:00Z',
       seed: 309,
-      artistCredit: ARTIST_CREDIT,
-      mix: { cello: 0.82, rhodes: 0.64, air: 0.7 },
+      artistCredit: 'Sound by Lukas M. — Lisbon',
+      mix: { cello: 0.55, rhodes: 0.68, air: 0.65, guitar: 0.82, rain: 0.25 },
     },
     {
       id: 'patch-now-4',
-      city: 'Now',
-      sceneId: 'window-sea',
+      city: 'HK',
+      sceneId: 'hk-harbour-dusk',
       texture: 'amber',
       stem: 'cello',
       note: '3AM, still trying to catch my breath',
       timestamp: '2026-10-12T03:00:00Z',
       seed: 417,
       artistCredit: ARTIST_CREDIT,
-      mix: { cello: 0.78, rhodes: 0.68, air: 0.82 },
+      mix: { cello: 0.78, rhodes: 0.68, air: 0.72, guitar: 0.35, rain: 0.62 },
     },
   ];
 }
 
-/**
- * Real Day-1 Fresh User State:
- * Starts on Day 1 of 7 with an empty personal Visual Diary so every memory
- * is genuinely collected by the user in real time.
- */
 export function createFreshState(): AppState {
+  const defaultArtist = getArtistPreset('hana-tokyo');
   return {
-    canvasId: 'global-living-canvas-v2',
+    canvasId: 'global-living-canvas-v3',
     patches: createInitialGlobalPatches(),
     memories: [],
     selectedMemoryId: '',
@@ -107,14 +145,14 @@ export function createFreshState(): AppState {
     trialDay: 1,
     privacyShield: false,
     userCity: 'HK',
-    stemMix: { cello: 0.78, rhodes: 0.68, air: 0.82 },
+    activeArtistId: defaultArtist.id,
+    stemMix: { ...defaultArtist.defaultMix },
     isMuted: false,
     atmosphereX: 0.65,
     atmosphereY: 0.52,
   };
 }
 
-/** Optional pitch-only helper if presenter wants to preview a populated 6-memory archive */
 export function createSamplePitchMemories(): DiaryMemory[] {
   return [
     {
@@ -122,57 +160,57 @@ export function createSamplePitchMemories(): DiaryMemory[] {
       dateLabel: 'Oct 12',
       timeLabel: '3:04 AM',
       dayIndex: 3,
-      cityTrail: ['HK', 'Tokyo', 'London', 'Now'],
+      cityTrail: ['HK', 'Tokyo', 'London'],
       privateNote: 'Finally exhaled tonight.',
       caption: '3AM, still trying to catch my breath',
-      sceneId: 'window-sea',
-      title: SCENE_META['window-sea'].title,
-      location: SCENE_META['window-sea'].location,
+      sceneId: 'hk-harbour-dusk',
+      title: SCENE_META['hk-harbour-dusk'].title,
+      location: SCENE_META['hk-harbour-dusk'].location,
       texture: 'amber',
       stem: 'cello',
       seed: 417,
       artistCredit: ARTIST_CREDIT,
       evolutionStageIndex: 3,
       collectedAtPatchCount: 4,
-      mix: { cello: 0.78, rhodes: 0.68, air: 0.82 },
+      mix: { cello: 0.78, rhodes: 0.68, air: 0.72, guitar: 0.35, rain: 0.62 },
     },
     {
       id: 'sample-mem-2',
       dateLabel: 'Oct 11',
       timeLabel: '11:18 PM',
       dayIndex: 2,
-      cityTrail: ['HK', 'Tokyo', 'London'],
-      privateNote: 'Walked through quiet snow in my head until my pulse slowed.',
-      caption: 'Quiet winter dawn, one slow breath at a time.',
-      sceneId: 'hokkaido-snow',
-      title: SCENE_META['hokkaido-snow'].title,
-      location: SCENE_META['hokkaido-snow'].location,
-      texture: 'silver',
-      stem: 'rhodes',
+      cityTrail: ['HK', 'Tokyo'],
+      privateNote: 'Watched the Ding Ding tram in the rain until my pulse slowed.',
+      caption: 'Rain on the harbour glass, finally quiet.',
+      sceneId: 'hk-tram-rain',
+      title: SCENE_META['hk-tram-rain'].title,
+      location: SCENE_META['hk-tram-rain'].location,
+      texture: 'indigo',
+      stem: 'rain',
       seed: 309,
-      artistCredit: ARTIST_CREDIT,
+      artistCredit: 'Sound by Sora T. — Hong Kong',
       evolutionStageIndex: 1,
       collectedAtPatchCount: 2,
-      mix: { cello: 0.52, rhodes: 0.86, air: 0.68 },
+      mix: { cello: 0.72, rhodes: 0.55, air: 0.8, guitar: 0.35, rain: 0.78 },
     },
     {
       id: 'sample-mem-3',
       dateLabel: 'Oct 10',
       timeLabel: '8:42 PM',
       dayIndex: 2,
-      cityTrail: ['HK', 'Tokyo'],
+      cityTrail: ['HK', 'Lisbon'],
       privateNote: 'Tea was still warm when I came back to my desk.',
-      caption: 'Golden hour tram gliding down quiet cobblestones.',
-      sceneId: 'lisbon-tram',
-      title: SCENE_META['lisbon-tram'].title,
-      location: SCENE_META['lisbon-tram'].location,
-      texture: 'amber',
-      stem: 'rhodes',
+      caption: 'Misty morning walk along the quiet hillside.',
+      sceneId: 'hk-peak-mist',
+      title: SCENE_META['hk-peak-mist'].title,
+      location: SCENE_META['hk-peak-mist'].location,
+      texture: 'silver',
+      stem: 'guitar',
       seed: 204,
-      artistCredit: ARTIST_CREDIT,
+      artistCredit: 'Sound by Lukas M. — Lisbon',
       evolutionStageIndex: 2,
       collectedAtPatchCount: 3,
-      mix: { cello: 0.62, rhodes: 0.78, air: 0.7 },
+      mix: { cello: 0.48, rhodes: 0.76, air: 0.54, guitar: 0.86, rain: 0.22 },
     },
     {
       id: 'sample-mem-4',
@@ -181,55 +219,17 @@ export function createSamplePitchMemories(): DiaryMemory[] {
       dayIndex: 1,
       cityTrail: ['HK'],
       privateNote: 'Letting go of what I couldn’t finish today.',
-      caption: 'Rain on lantern glass, finally quiet.',
-      sceneId: 'tokyo-rain-alley',
-      title: SCENE_META['tokyo-rain-alley'].title,
-      location: SCENE_META['tokyo-rain-alley'].location,
-      texture: 'indigo',
-      stem: 'air',
-      seed: 101,
-      artistCredit: ARTIST_CREDIT,
-      evolutionStageIndex: 0,
-      collectedAtPatchCount: 1,
-      mix: { cello: 0.84, rhodes: 0.48, air: 0.88 },
-    },
-    {
-      id: 'sample-mem-5',
-      dateLabel: 'Oct 08',
-      timeLabel: '9:30 PM',
-      dayIndex: 1,
-      cityTrail: ['HK', 'Seoul'],
-      privateNote: 'A stranger’s note made the room feel less empty.',
-      caption: 'Sunlit coastal terrace after a heavy week.',
-      sceneId: 'mediterranean-terrace',
-      title: SCENE_META['mediterranean-terrace'].title,
-      location: SCENE_META['mediterranean-terrace'].location,
+      caption: 'Breezy sunlit waves and quiet afternoon light.',
+      sceneId: 'hk-shek-o',
+      title: SCENE_META['hk-shek-o'].title,
+      location: SCENE_META['hk-shek-o'].location,
       texture: 'cream',
       stem: 'rhodes',
-      seed: 512,
-      artistCredit: ARTIST_CREDIT,
-      evolutionStageIndex: 2,
-      collectedAtPatchCount: 3,
-      mix: { cello: 0.6, rhodes: 0.8, air: 0.65 },
-    },
-    {
-      id: 'sample-mem-6',
-      dateLabel: 'Oct 07',
-      timeLabel: '11:52 PM',
-      dayIndex: 1,
-      cityTrail: ['HK', 'Taipei', 'Tokyo'],
-      privateNote: 'First night I slept before midnight.',
-      caption: 'Crescent moon over calm midnight water.',
-      sceneId: 'starry-sea',
-      title: SCENE_META['starry-sea'].title,
-      location: SCENE_META['starry-sea'].location,
-      texture: 'indigo',
-      stem: 'air',
-      seed: 625,
-      artistCredit: ARTIST_CREDIT,
-      evolutionStageIndex: 3,
-      collectedAtPatchCount: 4,
-      mix: { cello: 0.5, rhodes: 0.62, air: 0.88 },
+      seed: 101,
+      artistCredit: 'Sound by Elin V. — Reykjavik',
+      evolutionStageIndex: 0,
+      collectedAtPatchCount: 1,
+      mix: { cello: 0.68, rhodes: 0.82, air: 0.9, guitar: 0.52, rain: 0.35 },
     },
   ];
 }
@@ -242,34 +242,45 @@ export const STRANGER_PATCH_PRESETS: Array<{
   note: string;
 }> = [
   {
-    city: 'Seoul',
+    city: 'HK',
+    sceneId: 'hk-tram-rain',
+    texture: 'indigo',
+    stem: 'rain',
+    note: 'Late Ding Ding tram in the rain, shoulders finally dropping.',
+  },
+  {
+    city: 'Tokyo',
     sceneId: 'tokyo-rain-alley',
     texture: 'indigo',
     stem: 'rhodes',
-    note: 'Warm street tea after midnight, shoulders finally dropping.',
-  },
-  {
-    city: 'London',
-    sceneId: 'hokkaido-snow',
-    texture: 'silver',
-    stem: 'cello',
-    note: 'Listening to distant rain, reminding myself to go gently.',
+    note: 'Warm street tea after midnight, listening to soft rain.',
   },
   {
     city: 'Lisbon',
     sceneId: 'lisbon-tram',
     texture: 'amber',
-    stem: 'air',
+    stem: 'guitar',
     note: 'Leaving a small patch of golden daylight for whoever arrives next.',
   },
   {
-    city: 'Amalfi',
-    sceneId: 'mediterranean-terrace',
-    texture: 'cream',
+    city: 'HK',
+    sceneId: 'hk-peak-mist',
+    texture: 'silver',
     stem: 'cello',
-    note: 'Salt air through an open window, breathing in for four and out for six.',
+    note: 'Misty morning above the harbour, breathing in for four and out for six.',
   },
 ];
+
+function normalizeStemMix(mix?: Partial<StemMix>): StemMix {
+  const def = getArtistPreset('hana-tokyo').defaultMix;
+  return {
+    cello: typeof mix?.cello === 'number' ? mix.cello : def.cello,
+    rhodes: typeof mix?.rhodes === 'number' ? mix.rhodes : def.rhodes,
+    air: typeof mix?.air === 'number' ? mix.air : def.air,
+    guitar: typeof mix?.guitar === 'number' ? mix.guitar : def.guitar,
+    rain: typeof mix?.rain === 'number' ? mix.rain : def.rain,
+  };
+}
 
 function computeRealTrialDay(firstVisitAt: number): number {
   const diffDays = Math.floor(Math.max(0, Date.now() - firstVisitAt) / 86400000);
@@ -312,7 +323,7 @@ export const storageRepo = {
           parsed.selectedMemoryId && memories.some((m) => m.id === parsed.selectedMemoryId)
             ? parsed.selectedMemoryId
             : memories[0]?.id ?? '',
-        stemMix: parsed.stemMix ?? fallback.stemMix,
+        stemMix: normalizeStemMix(parsed.stemMix),
       };
     } catch {
       return createFreshState();

@@ -1,13 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
-  ArrowLeft,
   Check,
   Download,
   Eye,
-  Globe,
   HeartHandshake,
   Lock,
   Pause,
@@ -19,71 +17,44 @@ import { MiniWaveformIcon } from './WaveformIcon';
 import { audioEngine } from '@/lib/audioEngine';
 import {
   assetPath,
-  CanvasPatch,
   DiaryMemory,
-  DiaryViewMode,
   SCENE_META,
-  StemMix,
   TrialState,
 } from '@/lib/types';
 
 interface VisualDiaryViewProps {
-  patches: CanvasPatch[];
   memories: DiaryMemory[];
   selectedMemoryId: string;
-  diaryViewMode: DiaryViewMode;
   trialState: TrialState;
   trialDay: number;
   privacyShield: boolean;
-  onChangeViewMode: (mode: DiaryViewMode) => void;
   onSelectMemory: (id: string) => void;
   onUpdatePrivateNote: (id: string, note: string) => void;
   onTogglePrivacyShield: () => void;
   onOpenExport: (memory: DiaryMemory) => void;
   onUnlockDiary: () => void;
-  onApplyEvolutionMix: (mix: StemMix) => void;
   onReturnToCanvas: () => void;
 }
 
 export function VisualDiaryView({
-  patches,
   memories,
   selectedMemoryId,
-  diaryViewMode,
   trialState,
   trialDay,
   privacyShield,
-  onChangeViewMode,
   onSelectMemory,
   onUpdatePrivateNote,
   onTogglePrivacyShield,
   onOpenExport,
   onUnlockDiary,
-  onApplyEvolutionMix,
   onReturnToCanvas,
 }: VisualDiaryViewProps) {
   const activeMemory =
     memories.find((m) => m.id === selectedMemoryId) ?? memories[0] ?? null;
 
-  const [evolutionIdx, setEvolutionIdx] = useState<number>(
-    Math.max(0, patches.length - 1)
-  );
   const [isPlayingMemory, setIsPlayingMemory] = useState<boolean>(false);
   const [paywallModalOpen, setPaywallModalOpen] = useState<boolean>(false);
   const [selectedPlan, setSelectedPlan] = useState<'annual' | 'monthly'>('annual');
-
-  useEffect(() => {
-    setEvolutionIdx(Math.max(0, patches.length - 1));
-  }, [activeMemory?.id, patches.length]);
-
-  const handleScrub = (idx: number) => {
-    setEvolutionIdx(idx);
-    const patch = patches[idx];
-    if (patch?.mix) {
-      onApplyEvolutionMix(patch.mix);
-      audioEngine.setMix(patch.mix);
-    }
-  };
 
   const handleTogglePlaySound = async () => {
     if (!activeMemory) return;
@@ -94,19 +65,12 @@ export function VisualDiaryView({
       setIsPlayingMemory(false);
     } else {
       audioEngine.setMuted(false);
-      const patchMix = patches[evolutionIdx]?.mix ?? activeMemory.mix;
-      audioEngine.setMix(patchMix);
+      audioEngine.setMix(activeMemory.mix);
       setIsPlayingMemory(true);
     }
   };
 
-  // Show the most recent 6 milestones in World Canvas so live multi-device patches appear immediately
-  const milestones = patches.length > 6 ? patches.slice(patches.length - 6) : patches;
-  const clampedIdx = Math.max(0, Math.min(milestones.length - 1, evolutionIdx));
-  const progressPct =
-    milestones.length > 1 ? (clampedIdx / (milestones.length - 1)) * 100 : 100;
-
-  // State 3B — Day 8+ Safely Archived Vaulted Paywall
+  // Day 8+ Safely Archived Vaulted Paywall
   if (trialState === 'vaulted') {
     const vaultItems = memories.slice(0, 6);
     return (
@@ -127,7 +91,9 @@ export function VisualDiaryView({
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-5">
             {(vaultItems.length > 0 ? vaultItems : [null, null, null, null, null, null]).map(
               (mem, idx) => {
-                const imgPath = mem ? SCENE_META[mem.sceneId]?.imagePath : '/scenes/window-sea.jpg';
+                const imgPath = mem
+                  ? SCENE_META[mem.sceneId]?.imagePath
+                  : '/scenes/hk-harbour-dusk.jpg';
                 return (
                   <div
                     key={mem ? mem.id : `placeholder-${idx}`}
@@ -162,7 +128,7 @@ export function VisualDiaryView({
                 Keep your living memories
               </h2>
               <p className="text-[13.5px] text-white/65 mt-1.5 mb-5">
-                Unlock full timeline, World Canvas evolution &amp; private notes
+                Unlock full archive, soundscape replays &amp; private notes
               </p>
               <button
                 id="unlock-visual-diary-cta"
@@ -262,7 +228,7 @@ export function VisualDiaryView({
                 <ul className="mt-4 space-y-2 text-[12.5px] text-white/75">
                   <li className="flex items-center gap-2">
                     <Check className="w-3.5 h-3.5 text-[#F5A64B]" />
-                    Unlimited Living Visual Diary archive &amp; World Canvas replay
+                    Unlimited Living Visual Diary archive &amp; soundscape replays
                   </li>
                   <li className="flex items-center gap-2">
                     <Check className="w-3.5 h-3.5 text-[#F5A64B]" />
@@ -289,9 +255,7 @@ export function VisualDiaryView({
     );
   }
 
-  // =========================================================================
-  // REAL EMPTY DAY-1 STATE (No fake demo memories — starts quiet & personal!)
-  // =========================================================================
+  // Real Empty Day-1 State
   if (!activeMemory) {
     return (
       <section className="relative min-h-[100dvh] w-full bg-[#14171B] text-white overflow-x-hidden pt-24 pb-16 px-4 md:px-8 flex flex-col">
@@ -324,7 +288,10 @@ export function VisualDiaryView({
                 Your Visual Diary is quiet and ready
               </h2>
               <p className="text-[14px] text-white/62 leading-relaxed mt-3 mb-7 max-w-[420px] mx-auto">
-                Take a resonant piece from <strong className="text-white/90 font-medium">Canvas · Live</strong> to keep your first living memory. Its soundscape, your private note, and how the world continues evolving the wall will live here—privately on your device.
+                Take a resonant piece from{' '}
+                <strong className="text-white/90 font-medium">Canvas</strong> to keep your
+                first living memory. Its soundscape and your private reflection will stay
+                here—saved privately on your device.
               </p>
               <button
                 id="diary-empty-go-canvas"
@@ -332,7 +299,7 @@ export function VisualDiaryView({
                 onClick={onReturnToCanvas}
                 className="inline-flex items-center justify-center gap-2 px-7 py-3.5 rounded-full bg-white hover:bg-[#F5EFE4] text-neutral-950 font-semibold text-[14.5px] transition-all shadow-[0_10px_30px_rgba(0,0,0,0.38)] cursor-pointer"
               >
-                <span>Explore Canvas · Live</span>
+                <span>Explore Canvas</span>
               </button>
             </div>
           </div>
@@ -341,141 +308,7 @@ export function VisualDiaryView({
     );
   }
 
-  // =========================================================================
-  // MODE B: WORLD CANVAS (Add-On Evolution View Mode — Figure 4)
-  // =========================================================================
-  if (diaryViewMode === 'WORLD_CANVAS') {
-    const activeMilestonePatch = milestones[clampedIdx] ?? patches[patches.length - 1];
-    const worldCaption =
-      activeMilestonePatch?.note || activeMemory.caption || '3AM, still trying to catch my breath';
-
-    return (
-      <section
-        id="world-canvas-mode"
-        className="relative w-full h-[100dvh] overflow-hidden select-none bg-[#14171B]"
-      >
-        <div className="absolute inset-0">
-          <TornPaperCanvas
-            mode="hybrid"
-            patches={patches}
-            stageCount={patches.length - (milestones.length - 1 - clampedIdx)}
-            focalSceneOverride={activeMemory.sceneId}
-            showCurledCorner
-          />
-        </div>
-
-        <div className="fixed top-[66px] md:top-[84px] left-4 right-4 md:left-7 md:right-7 z-30 flex items-center justify-between pointer-events-none">
-          <button
-            id="back-to-my-diary"
-            type="button"
-            onClick={() => onChangeViewMode('PERSONAL')}
-            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#141820]/74 hover:bg-[#141820]/90 backdrop-blur-2xl border border-white/18 text-white text-[12.5px] md:text-[13.5px] font-medium shadow-[0_12px_36px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to My Diary</span>
-          </button>
-
-          <div
-            id="world-canvas-badge"
-            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#141820]/74 backdrop-blur-2xl border border-white/18 text-white/92 text-[12.5px] md:text-[13.5px] font-medium shadow-[0_12px_36px_rgba(0,0,0,0.5)]"
-          >
-            <Globe className="w-3.5 h-3.5 text-[#F5A64B]" />
-            <span>World Canvas</span>
-          </div>
-        </div>
-
-        <div className="pointer-events-none fixed left-[42%] top-[17%] md:left-[31.5%] md:top-[26%] z-20">
-          <span
-            id="world-your-piece-tag"
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#141820]/82 backdrop-blur-xl border border-[#F5A64B]/55 text-[11.5px] md:text-[12px] font-medium text-[#FAF6EE] shadow-[0_8px_28px_rgba(0,0,0,0.55)] whitespace-nowrap"
-          >
-            Your Piece · {activeMemory.dateLabel}
-          </span>
-        </div>
-
-        <div className="pointer-events-none absolute left-[10%] right-[10%] top-[51%] h-[12%] md:left-[38.5%] md:right-auto md:top-[38.5%] md:w-[26%] md:h-[23%] flex items-center justify-center z-10 px-3 text-center">
-          <AnimatePresence mode="wait">
-            <motion.p
-              key={worldCaption}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.3 }}
-              className="font-serif text-[19px] sm:text-[22px] md:text-[26px] lg:text-[30px] leading-[1.24] text-[#FAF6EE] drop-shadow-[0_2px_14px_rgba(0,0,0,0.6)]"
-            >
-              {worldCaption}
-            </motion.p>
-          </AnimatePresence>
-        </div>
-
-        <div className="fixed bottom-5 md:bottom-7 left-4 right-4 z-30 flex justify-center pointer-events-none">
-          <div className="pointer-events-auto w-full max-w-[540px] rounded-[22px] bg-[#141820]/78 backdrop-blur-2xl border border-white/16 px-6 py-4 shadow-[0_20px_60px_rgba(0,0,0,0.65)]">
-            <div className="text-center mb-3.5">
-              <span className="text-[13px] text-white/85 font-medium tracking-tight">
-                Live Canvas Evolution
-              </span>
-            </div>
-
-            <div className="relative pt-1 pb-6">
-              <div className="h-[2.5px] w-full rounded-full bg-white/18 relative">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#E89A3C] via-[#F5A64B] to-[#FFE2B4] transition-all duration-200"
-                  style={{
-                    width: `${progressPct}%`,
-                    boxShadow: '0 0 12px rgba(245, 166, 75, 0.72)',
-                  }}
-                />
-              </div>
-
-              <div className="absolute inset-x-0 top-0 flex items-center justify-between">
-                {milestones.map((patch, idx) => {
-                  const reached = idx <= clampedIdx;
-                  const isCurrent = idx === clampedIdx;
-                  return (
-                    <button
-                      key={patch.id}
-                      id={`world-milestone-${idx}`}
-                      type="button"
-                      onClick={() => handleScrub(idx)}
-                      className="group flex flex-col items-center cursor-pointer focus:outline-none"
-                    >
-                      <span
-                        className={`w-3.5 h-3.5 rounded-full transition-all ${
-                          isCurrent
-                            ? 'bg-[#FFE4BA] ring-4 ring-[#F5A64B]/40 shadow-[0_0_16px_#F5A64B] scale-110'
-                            : reached
-                            ? 'bg-[#F5A64B] shadow-[0_0_8px_rgba(245,166,75,0.6)]'
-                            : 'bg-white/35 group-hover:bg-white/60'
-                        }`}
-                      />
-                      <span
-                        className={`mt-2.5 text-[11.5px] md:text-[12px] transition-colors ${
-                          isCurrent
-                            ? 'text-white font-medium'
-                            : 'text-white/55 group-hover:text-white/85'
-                        }`}
-                      >
-                        {patch.city}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  // =========================================================================
-  // MODE A: MY VISUAL DIARY (Personal Sanctuary Default — Figure 3)
-  // =========================================================================
-  const newPatchesSinceCollected = Math.max(
-    0,
-    patches.length - (activeMemory.collectedAtPatchCount || patches.length)
-  );
-
+  // Personal Visual Diary View
   return (
     <section className="relative min-h-[100dvh] w-full bg-[#14171B] text-white overflow-x-hidden pt-20 md:pt-24 pb-12 px-4 md:px-8">
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
@@ -524,7 +357,6 @@ export function VisualDiaryView({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 items-stretch">
-          {/* LEFT COLUMN (~58%) */}
           <div className="md:col-span-7 flex flex-col">
             <div className="relative w-full aspect-[4/4.4] md:aspect-[4/3.65] rounded-[24px] overflow-hidden border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.55)] bg-[#1A1D21]">
               <div
@@ -554,52 +386,34 @@ export function VisualDiaryView({
                 </button>
               )}
 
-              <div className="absolute inset-x-3.5 bottom-3.5 md:inset-x-4 md:bottom-4 z-20 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    id="diary-play-sound"
-                    type="button"
-                    onClick={handleTogglePlaySound}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/70 hover:bg-[#141820]/88 backdrop-blur-xl border border-white/20 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
-                  >
-                    {isPlayingMemory ? (
-                      <Pause className="w-3.5 h-3.5 text-[#F5A64B]" />
-                    ) : (
-                      <MiniWaveformIcon active={false} />
-                    )}
-                    <span>{isPlayingMemory ? 'Pause Sound' : 'Play Sound'}</span>
-                  </button>
-
-                  <button
-                    id="diary-export-keepsake"
-                    type="button"
-                    onClick={() => onOpenExport(activeMemory)}
-                    className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/70 hover:bg-[#141820]/88 backdrop-blur-xl border border-white/20 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-white/85" />
-                    <span>Export Keepsake</span>
-                  </button>
-                </div>
+              <div className="absolute inset-x-3.5 bottom-3.5 md:inset-x-4 md:bottom-4 z-20 flex flex-wrap items-center gap-2">
+                <button
+                  id="diary-play-sound"
+                  type="button"
+                  onClick={handleTogglePlaySound}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/70 hover:bg-[#141820]/88 backdrop-blur-xl border border-white/20 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
+                >
+                  {isPlayingMemory ? (
+                    <Pause className="w-3.5 h-3.5 text-[#F5A64B]" />
+                  ) : (
+                    <MiniWaveformIcon active={false} />
+                  )}
+                  <span>{isPlayingMemory ? 'Pause Sound' : 'Play Sound'}</span>
+                </button>
 
                 <button
-                  id="diary-world-canvas-btn"
+                  id="diary-export-keepsake"
                   type="button"
-                  onClick={() => onChangeViewMode('WORLD_CANVAS')}
-                  className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/74 hover:bg-[#141820]/92 backdrop-blur-xl border border-white/22 hover:border-[#F5A64B]/60 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
+                  onClick={() => onOpenExport(activeMemory)}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/70 hover:bg-[#141820]/88 backdrop-blur-xl border border-white/20 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
                 >
-                  <Globe className="w-3.5 h-3.5 text-[#F5A64B]" />
-                  <span>World Canvas</span>
-                  {newPatchesSinceCollected > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-[#F5A64B]/22 border border-[#F5A64B]/50 text-[#FFE2B4] text-[10px] font-semibold tabular-nums">
-                      +{newPatchesSinceCollected}
-                    </span>
-                  )}
+                  <Download className="w-3.5 h-3.5 text-white/85" />
+                  <span>Export Keepsake</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* RIGHT COLUMN (~42%) */}
           <div className="md:col-span-5 flex flex-col gap-5">
             <div className="relative rounded-[22px] bg-[#1B1D21]/68 backdrop-blur-2xl border border-white/14 p-5 shadow-[0_16px_45px_rgba(0,0,0,0.4)] overflow-hidden">
               <div className="flex items-center justify-between gap-2 text-[12.5px] text-white/55 mb-2.5">

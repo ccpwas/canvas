@@ -1,11 +1,14 @@
-// Core V2.1 Application State Schema
+// Core V3 Application State Schema
 
-export type ActiveTab = 'canvas' | 'diary';
+export type ActiveTab = 'canvas' | 'world' | 'diary';
 export type CanvasPhase = 'EXPLORE' | 'TEARING' | 'PATCHING';
-export type DiaryViewMode = 'PERSONAL' | 'WORLD_CANVAS';
 export type TrialState = 'active' | 'vaulted' | 'unlocked';
 
 export type SceneId =
+  | 'hk-harbour-dusk'
+  | 'hk-tram-rain'
+  | 'hk-peak-mist'
+  | 'hk-shek-o'
   | 'window-sea'
   | 'mediterranean-terrace'
   | 'hokkaido-snow'
@@ -16,12 +19,29 @@ export type SceneId =
   | 'amber-paper';
 
 export type TextureId = 'indigo' | 'amber' | 'cream' | 'silver';
-export type StemId = 'rhodes' | 'cello' | 'air';
+export type StemId = 'cello' | 'rhodes' | 'air' | 'guitar' | 'rain';
+export type ArtistPresetId = 'hana-tokyo' | 'sora-hk' | 'lukas-lisbon' | 'elin-reykjavik';
 
 export interface StemMix {
   cello: number; // 0..1
   rhodes: number; // 0..1
   air: number; // 0..1
+  guitar: number; // 0..1
+  rain: number; // 0..1
+}
+
+export interface ArtistPreset {
+  id: ArtistPresetId;
+  artistName: string;
+  city: string;
+  trackTitle: string;
+  mood: string;
+  bpm: number;
+  credit: string;
+  defaultMix: StemMix;
+  celloChords: string[][];
+  rhodesVoicings: string[][];
+  guitarArp: string[];
 }
 
 export interface CanvasPatch {
@@ -39,9 +59,9 @@ export interface CanvasPatch {
 
 export interface DiaryMemory {
   id: string;
-  dateLabel: string; // e.g., "Dec 16"
-  timeLabel?: string; // e.g., "9:54 PM"
-  dayIndex: number; // 1..7
+  dateLabel: string;
+  timeLabel?: string;
+  dayIndex: number;
   cityTrail: string[];
   privateNote: string;
   caption: string;
@@ -53,8 +73,23 @@ export interface DiaryMemory {
   seed: number;
   artistCredit: string;
   evolutionStageIndex: number;
-  collectedAtPatchCount: number; // How many patches existed on the global canvas when user took this piece
+  collectedAtPatchCount: number;
   mix: StemMix;
+}
+
+export interface WorldCanvasPin {
+  id: string;
+  city: string;
+  country: string;
+  lat: number;
+  lon: number;
+  status: 'live' | 'recent';
+  editedAgoLabel: string; // e.g., "Editing right now", "2h ago"
+  activeEditors: number;
+  sceneId: SceneId;
+  moodLabel: string;
+  caption: string;
+  artistPresetId: ArtistPresetId;
 }
 
 export interface AppState {
@@ -63,11 +98,12 @@ export interface AppState {
   memories: DiaryMemory[];
   selectedMemoryId: string;
   healingPlays: number;
-  firstVisitAt: number; // Real timestamp for genuine Day 1 -> Day 7 -> Day 8+ lifecycle
+  firstVisitAt: number;
   trialState: TrialState;
   trialDay: number;
   privacyShield: boolean;
-  userCity: string; // User's chosen city label for live multi-device sync
+  userCity: string;
+  activeArtistId: ArtistPresetId;
   stemMix: StemMix;
   isMuted: boolean;
   atmosphereX: number;
@@ -77,6 +113,7 @@ export interface AppState {
 export interface PatchSwatchOption {
   id: SceneId;
   label: string;
+  mood: string;
   location: string;
   kind: 'painted_scene' | 'torn_paper_bridge';
   textureFallback: TextureId;
@@ -102,6 +139,115 @@ export function assetPath(path: string): string {
 
 export const CITY_PRESETS = ['HK', 'Tokyo', 'Seoul', 'London', 'Lisbon', 'Taipei', 'NYC'];
 
+export const CITY_DISPLAY_NAMES: Record<string, string> = {
+  HK: 'Hong Kong',
+  Tokyo: 'Tokyo',
+  Seoul: 'Seoul',
+  London: 'London',
+  Lisbon: 'Lisbon',
+  Taipei: 'Taipei',
+  NYC: 'New York',
+};
+
+export const ARTIST_PRESETS: ArtistPreset[] = [
+  {
+    id: 'hana-tokyo',
+    artistName: 'Hana K.',
+    city: 'Tokyo',
+    trackTitle: 'Midnight Rain',
+    mood: 'A minor · Calm Nocturne',
+    bpm: 80,
+    credit: 'Sound by Hana K. — Tokyo',
+    defaultMix: { cello: 0.78, rhodes: 0.68, air: 0.72, guitar: 0.35, rain: 0.62 },
+    celloChords: [
+      ['A2', 'E3'],
+      ['F2', 'C3'],
+      ['C2', 'G2'],
+      ['G2', 'D3'],
+    ],
+    rhodesVoicings: [
+      ['A3', 'C4', 'E4', 'G4'],
+      ['F3', 'A3', 'C4', 'E4'],
+      ['C3', 'G3', 'B3', 'D4'],
+      ['G3', 'B3', 'D4', 'E4'],
+    ],
+    guitarArp: ['E4', 'A4', 'C5', 'G4', 'E4', 'D4', 'C4', 'E4'],
+  },
+  {
+    id: 'sora-hk',
+    artistName: 'Sora T.',
+    city: 'Hong Kong',
+    trackTitle: 'Harbour Mist',
+    mood: 'D minor 9 · Warm Dusk',
+    bpm: 76,
+    credit: 'Sound by Sora T. — Hong Kong',
+    defaultMix: { cello: 0.84, rhodes: 0.56, air: 0.82, guitar: 0.42, rain: 0.74 },
+    celloChords: [
+      ['D2', 'A2'],
+      ['Bb2', 'F3'],
+      ['G2', 'D3'],
+      ['A2', 'E3'],
+    ],
+    rhodesVoicings: [
+      ['D3', 'F3', 'A3', 'C4', 'E4'],
+      ['Bb3', 'D4', 'F4', 'A4'],
+      ['G3', 'Bb3', 'D4', 'F4'],
+      ['A3', 'C4', 'E4', 'G4'],
+    ],
+    guitarArp: ['D4', 'F4', 'A4', 'C5', 'A4', 'G4', 'F4', 'E4'],
+  },
+  {
+    id: 'lukas-lisbon',
+    artistName: 'Lukas M.',
+    city: 'Lisbon',
+    trackTitle: 'Golden Tram',
+    mood: 'C major 7 · Sunlit Drift',
+    bpm: 78,
+    credit: 'Sound by Lukas M. — Lisbon',
+    defaultMix: { cello: 0.48, rhodes: 0.76, air: 0.54, guitar: 0.86, rain: 0.22 },
+    celloChords: [
+      ['C2', 'G2'],
+      ['A2', 'E3'],
+      ['F2', 'C3'],
+      ['G2', 'D3'],
+    ],
+    rhodesVoicings: [
+      ['C3', 'E3', 'G3', 'B3', 'D4'],
+      ['A3', 'C4', 'E4', 'G4'],
+      ['F3', 'A3', 'C4', 'E4'],
+      ['G3', 'B3', 'D4', 'A4'],
+    ],
+    guitarArp: ['G4', 'B4', 'E4', 'C5', 'G4', 'D4', 'E4', 'B4'],
+  },
+  {
+    id: 'elin-reykjavik',
+    artistName: 'Elin V.',
+    city: 'Reykjavik',
+    trackTitle: 'Snowy Dawn',
+    mood: 'F major 7 · Still Air',
+    bpm: 72,
+    credit: 'Sound by Elin V. — Reykjavik',
+    defaultMix: { cello: 0.68, rhodes: 0.82, air: 0.9, guitar: 0.52, rain: 0.35 },
+    celloChords: [
+      ['F2', 'C3'],
+      ['D2', 'A2'],
+      ['Bb2', 'F3'],
+      ['C2', 'G2'],
+    ],
+    rhodesVoicings: [
+      ['F3', 'A3', 'C4', 'E4'],
+      ['D3', 'F3', 'A3', 'C4'],
+      ['Bb3', 'D4', 'F4', 'A4'],
+      ['C3', 'G3', 'A3', 'D4'],
+    ],
+    guitarArp: ['F4', 'A4', 'C5', 'E5', 'C5', 'A4', 'G4', 'F4'],
+  },
+];
+
+export function getArtistPreset(id: ArtistPresetId): ArtistPreset {
+  return ARTIST_PRESETS.find((p) => p.id === id) ?? ARTIST_PRESETS[0];
+}
+
 export const SCENE_META: Record<
   SceneId,
   {
@@ -113,6 +259,38 @@ export const SCENE_META: Record<
     textureFallback: TextureId;
   }
 > = {
+  'hk-harbour-dusk': {
+    title: 'Victoria Harbour Dusk',
+    location: 'Hong Kong',
+    weatherTime: 'Golden Twilight',
+    kind: 'painted_scene',
+    imagePath: '/scenes/hk-harbour-dusk.jpg',
+    textureFallback: 'amber',
+  },
+  'hk-tram-rain': {
+    title: 'Rainy Wan Chai Tram',
+    location: 'Hong Kong',
+    weatherTime: 'Rainy Night',
+    kind: 'painted_scene',
+    imagePath: '/scenes/hk-tram-rain.jpg',
+    textureFallback: 'indigo',
+  },
+  'hk-peak-mist': {
+    title: 'Misty Victoria Peak',
+    location: 'Hong Kong',
+    weatherTime: 'Morning Mist',
+    kind: 'painted_scene',
+    imagePath: '/scenes/hk-peak-mist.jpg',
+    textureFallback: 'silver',
+  },
+  'hk-shek-o': {
+    title: 'Sunlit Shek O Coast',
+    location: 'Hong Kong',
+    weatherTime: 'Breezy Afternoon',
+    kind: 'painted_scene',
+    imagePath: '/scenes/hk-shek-o.jpg',
+    textureFallback: 'cream',
+  },
   'window-sea': {
     title: 'Sunlit Window by the Sea',
     location: 'Mediterranean',
@@ -178,44 +356,198 @@ export const SCENE_META: Record<
   },
 };
 
-export const PATCH_SWATCHES: PatchSwatchOption[] = [
-  {
-    id: 'mediterranean-terrace',
-    label: 'Mediterranean Coast',
-    location: 'Amalfi',
-    kind: 'painted_scene',
-    textureFallback: 'cream',
-    imagePath: '/scenes/mediterranean-terrace.jpg',
-  },
-  {
-    id: 'hokkaido-snow',
-    label: 'Snowy Hokkaido Dawn',
-    location: 'Hokkaido',
-    kind: 'painted_scene',
-    textureFallback: 'silver',
-    imagePath: '/scenes/hokkaido-snow.jpg',
-  },
-  {
-    id: 'tokyo-rain-alley',
-    label: 'Rainy Lantern Alley',
-    location: 'Tokyo',
-    kind: 'painted_scene',
-    textureFallback: 'indigo',
-    imagePath: '/scenes/tokyo-rain-alley.jpg',
-  },
-  {
-    id: 'amber-paper',
-    label: 'Warm Amber Watercolor',
-    location: 'V2 Paper',
-    kind: 'torn_paper_bridge',
-    textureFallback: 'amber',
-  },
-];
+function makeSwatch(id: SceneId): PatchSwatchOption {
+  const m = SCENE_META[id];
+  return {
+    id,
+    label: m.title,
+    mood: m.weatherTime,
+    location: m.location,
+    kind: m.kind,
+    textureFallback: m.textureFallback,
+    imagePath: m.imagePath,
+  };
+}
+
+/**
+ * Location-scoped patching swatches: users patch using scenes from THEIR current city
+ * across contrasting local spots, weather, and moods.
+ */
+export function getLocationSwatches(city: string): PatchSwatchOption[] {
+  switch (city) {
+    case 'HK':
+      return [
+        makeSwatch('hk-harbour-dusk'),
+        makeSwatch('hk-tram-rain'),
+        makeSwatch('hk-peak-mist'),
+        makeSwatch('hk-shek-o'),
+      ];
+    case 'Tokyo':
+      return [
+        makeSwatch('tokyo-rain-alley'),
+        makeSwatch('hokkaido-snow'),
+        makeSwatch('starry-sea'),
+        makeSwatch('amber-paper'),
+      ];
+    case 'Lisbon':
+      return [
+        makeSwatch('lisbon-tram'),
+        makeSwatch('mediterranean-terrace'),
+        makeSwatch('window-sea'),
+        makeSwatch('amber-paper'),
+      ];
+    case 'London':
+      return [
+        makeSwatch('european-hills'),
+        makeSwatch('hk-peak-mist'),
+        makeSwatch('starry-sea'),
+        makeSwatch('amber-paper'),
+      ];
+    case 'Seoul':
+      return [
+        makeSwatch('tokyo-rain-alley'),
+        makeSwatch('hokkaido-snow'),
+        makeSwatch('hk-harbour-dusk'),
+        makeSwatch('amber-paper'),
+      ];
+    case 'Taipei':
+      return [
+        makeSwatch('hk-peak-mist'),
+        makeSwatch('tokyo-rain-alley'),
+        makeSwatch('hk-shek-o'),
+        makeSwatch('amber-paper'),
+      ];
+    default:
+      return [
+        makeSwatch('hk-harbour-dusk'),
+        makeSwatch('hk-tram-rain'),
+        makeSwatch('hk-peak-mist'),
+        makeSwatch('hk-shek-o'),
+      ];
+  }
+}
 
 export const STEM_OPTIONS: StemOption[] = [
-  { id: 'rhodes', label: 'Warm Rhodes', subtitle: 'Electric piano chords' },
   { id: 'cello', label: 'Soft Cello', subtitle: 'Sustained warm strings' },
+  { id: 'rhodes', label: 'Warm Rhodes', subtitle: 'Electric piano chords' },
+  { id: 'guitar', label: 'Acoustic Guitar', subtitle: 'Gentle fingerpicked arps' },
   { id: 'air', label: 'Ambient Air', subtitle: 'Breathy room texture' },
+  { id: 'rain', label: 'Rain & Vinyl', subtitle: 'Soft night rain texture' },
+];
+
+export const WORLD_CANVAS_PINS: WorldCanvasPin[] = [
+  {
+    id: 'world-hk',
+    city: 'Hong Kong',
+    country: 'HK',
+    lat: 22.3193,
+    lon: 114.1694,
+    status: 'live',
+    editedAgoLabel: 'Editing right now',
+    activeEditors: 3,
+    sceneId: 'hk-harbour-dusk',
+    moodLabel: 'Golden Twilight · Star Ferry',
+    caption: 'Harbour breeze on the upper deck, finally exhaling.',
+    artistPresetId: 'sora-hk',
+  },
+  {
+    id: 'world-tokyo',
+    city: 'Tokyo',
+    country: 'Japan',
+    lat: 35.6762,
+    lon: 139.6503,
+    status: 'live',
+    editedAgoLabel: 'Editing right now',
+    activeEditors: 2,
+    sceneId: 'tokyo-rain-alley',
+    moodLabel: 'Rainy Night · Lantern Alley',
+    caption: '3AM, still trying to catch my breath',
+    artistPresetId: 'hana-tokyo',
+  },
+  {
+    id: 'world-lisbon',
+    city: 'Lisbon',
+    country: 'Portugal',
+    lat: 38.7223,
+    lon: -9.1393,
+    status: 'live',
+    editedAgoLabel: 'Editing right now',
+    activeEditors: 2,
+    sceneId: 'lisbon-tram',
+    moodLabel: 'Golden Sunset · Old Tram',
+    caption: 'Warm cobblestones after a long week.',
+    artistPresetId: 'lukas-lisbon',
+  },
+  {
+    id: 'world-london',
+    city: 'London',
+    country: 'UK',
+    lat: 51.5072,
+    lon: -0.1276,
+    status: 'recent',
+    editedAgoLabel: 'Edited 2h ago',
+    activeEditors: 0,
+    sceneId: 'european-hills',
+    moodLabel: 'Soft Morning · Green Hills',
+    caption: 'Fog lifting over the river, taking one slow step.',
+    artistPresetId: 'elin-reykjavik',
+  },
+  {
+    id: 'world-seoul',
+    city: 'Seoul',
+    country: 'South Korea',
+    lat: 37.5665,
+    lon: 126.978,
+    status: 'recent',
+    editedAgoLabel: 'Edited 4h ago',
+    activeEditors: 0,
+    sceneId: 'hokkaido-snow',
+    moodLabel: 'Snowy Dawn · Quiet Pine',
+    caption: 'Warm street tea after midnight, shoulders dropping.',
+    artistPresetId: 'hana-tokyo',
+  },
+  {
+    id: 'world-reykjavik',
+    city: 'Reykjavik',
+    country: 'Iceland',
+    lat: 64.1466,
+    lon: -21.9426,
+    status: 'recent',
+    editedAgoLabel: 'Edited 9h ago',
+    activeEditors: 0,
+    sceneId: 'starry-sea',
+    moodLabel: 'Starry Midnight · Crescent Sea',
+    caption: 'Still winter sky, breathing in for four and out for six.',
+    artistPresetId: 'elin-reykjavik',
+  },
+  {
+    id: 'world-nyc',
+    city: 'New York',
+    country: 'USA',
+    lat: 40.7128,
+    lon: -74.006,
+    status: 'recent',
+    editedAgoLabel: 'Edited 14h ago',
+    activeEditors: 0,
+    sceneId: 'window-sea',
+    moodLabel: 'Morning Breeze · Open Window',
+    caption: 'Leaving a small patch of daylight for whoever arrives next.',
+    artistPresetId: 'lukas-lisbon',
+  },
+  {
+    id: 'world-taipei',
+    city: 'Taipei',
+    country: 'Taiwan',
+    lat: 25.033,
+    lon: 121.5654,
+    status: 'recent',
+    editedAgoLabel: 'Edited 19h ago',
+    activeEditors: 0,
+    sceneId: 'hk-peak-mist',
+    moodLabel: 'Misty Hills · Quiet Tea',
+    caption: 'Quiet mountain rain washing away today’s noise.',
+    artistPresetId: 'sora-hk',
+  },
 ];
 
 export const ARTIST_CREDIT = 'Sound by Hana K. — Tokyo';

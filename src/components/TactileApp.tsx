@@ -4,17 +4,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TopNav } from './TopNav';
 import { CanvasLiveView } from './CanvasLiveView';
+import { WorldGlobeView } from './WorldGlobeView';
 import { VisualDiaryView } from './VisualDiaryView';
 import { ExportKeepsakeModal } from './ExportKeepsakeModal';
 import { audioEngine } from '@/lib/audioEngine';
 import {
   createFreshState,
+  createInitialGlobalPatches,
   createSamplePitchMemories,
   storageRepo,
   STRANGER_PATCH_PRESETS,
 } from '@/lib/storage';
 import {
   connectRealtimeRoom,
+  generateRoomCode,
   getOrCreateRoomId,
   PeerPresence,
   RealtimeRoomHandle,
@@ -24,25 +27,25 @@ import {
   ActiveTab,
   AppState,
   ARTIST_CREDIT,
+  ArtistPresetId,
   CanvasPatch,
   CanvasPhase,
   DiaryMemory,
-  DiaryViewMode,
+  getArtistPreset,
   SCENE_META,
   SceneId,
   StemId,
   StemMix,
+  WorldCanvasPin,
 } from '@/lib/types';
 
 export function TactileApp() {
   const [state, setState] = useState<AppState>(() => createFreshState());
   const [hydrated, setHydrated] = useState(false);
 
-  // Core V2 AppUIState
   const [activeTab, setActiveTab] = useState<ActiveTab>('canvas');
   const [canvasPhase, setCanvasPhase] = useState<CanvasPhase>('EXPLORE');
   const [isSoundscapeOpen, setIsSoundscapeOpen] = useState<boolean>(false);
-  const [diaryViewMode, setDiaryViewMode] = useState<DiaryViewMode>('PERSONAL');
   const [demoMode, setDemoMode] = useState<boolean>(false);
 
   // Live Multi-Device Sync State
@@ -60,7 +63,7 @@ export function TactileApp() {
     caption?: string;
   }>({
     open: false,
-    sceneId: 'window-sea',
+    sceneId: 'hk-harbour-dusk',
     cityTrail: ['HK', 'Tokyo', 'London'],
     artistCredit: ARTIST_CREDIT,
   });
@@ -69,11 +72,12 @@ export function TactileApp() {
   const roomHandleRef = useRef<RealtimeRoomHandle | null>(null);
   const strangerCursorRef = useRef<number>(0);
 
-  // Hydrate real local state and initialize room code
   useEffect(() => {
     clientIdRef.current = `u_${Math.random().toString(36).slice(2, 10)}`;
     const loaded = storageRepo.loadState();
     setState(loaded);
+    audioEngine.setArtistPreset(loaded.activeArtistId, false);
+    audioEngine.setMix(loaded.stemMix);
     const initialRoom = getOrCreateRoomId();
     setRoomId(initialRoom);
     setHydrated(true);
@@ -91,7 +95,6 @@ export function TactileApp() {
       onPeersChange: setPeers,
       onSharedCanvas: (payload) => {
         setState((prev) => {
-          // Only adopt incoming patches if they represent a newer/longer canvas state
           const mergedPatches =
             payload.patches.length >= prev.patches.length
               ? payload.patches
@@ -131,7 +134,6 @@ export function TactileApp() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, roomId]);
 
-  // Broadcast live presence whenever city or phase changes
   useEffect(() => {
     if (!hydrated) return;
     roomHandleRef.current?.publishPresence(state.userCity, canvasPhase);
@@ -148,9 +150,6 @@ export function TactileApp() {
   const handleSelectTab = (tab: ActiveTab) => {
     setActiveTab(tab);
     setIsSoundscapeOpen(false);
-    if (tab === 'diary') {
-      setDiaryViewMode('PERSONAL');
-    }
   };
 
   const handleJoinRoom = (code: string) => {
@@ -167,6 +166,78 @@ export function TactileApp() {
     setTimeout(() => setIncomingToast(null), 3000);
   };
 
+  // Leave Room: cleanly disconnect, mint brand-new room code, reset shared canvas database cleanly
+  // while keeping this device's own private Visual Diary untouched!
+  const handleLeaveRoom = () => {
+    roomHandleRef.current?.close();
+    roomHandleRef.current = null;
+
+    const freshCode = generateRoomCode();
+    const freshPatches = createInitialGlobalPatches();
+
+    commitState((prev) => ({
+      ...prev,
+      patches: freshPatches,
+    }));
+    setCanvasPhase('EXPLORE');
+    setPeers([]);
+    setRoomId(freshCode);
+
+    try {
+      window.localStorage.setItem('evolving_canvas_room_id_v2', freshCode);
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', freshCode);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore
+    }
+
+    setIncomingToast(`Left previous room · Started fresh room ${freshCode}`);
+    setTimeout(() => setIncomingToast(null), 4000);
+  };
+
+  const handleSelectArtistPreset = (presetId: ArtistPresetId) => {
+    const preset = getArtistPreset(presetId);
+    audioEngine.setArtistPreset(presetId, true);
+    commitState((prev) => ({
+      ...prev,
+      activeArtistId: presetId,
+      stemMix: { ...preset.defaultMix },
+    }));
+  };
+
+  const handleVisitCityCanvas = (pin: WorldCanvasPin) => {
+    const preset = getArtistPreset(pin.artistPresetId);
+    audioEngine.setArtistPreset(pin.artistPresetId, true);
+    const meta = SCENE_META[pin.sceneId];
+
+    commitState((prev) => {
+      const visitPatch: CanvasPatch = {
+        id: `visit-${pin.id}-${Date.now()}`,
+        city: pin.city,
+        sceneId: pin.sceneId,
+        texture: meta.textureFallback,
+        stem: 'cello',
+        note: pin.caption,
+        timestamp: new Date().toISOString(),
+        seed: 600 + prev.patches.length * 41,
+        artistCredit: preset.credit,
+        mix: { ...preset.defaultMix },
+      };
+      return {
+        ...prev,
+        activeArtistId: pin.artistPresetId,
+        stemMix: { ...preset.defaultMix },
+        patches: [...prev.patches, visitPatch],
+      };
+    });
+
+    setActiveTab('canvas');
+    setCanvasPhase('EXPLORE');
+    setIncomingToast(`Viewing ${pin.city} canvas · ${pin.moodLabel}`);
+    setTimeout(() => setIncomingToast(null), 3800);
+  };
+
   const handleTakePiece = () => {
     let nextPatches: CanvasPatch[] = [];
     let nextHealing = state.healingPlays + 1;
@@ -174,8 +245,9 @@ export function TactileApp() {
 
     commitState((prev) => {
       const latest = prev.patches[prev.patches.length - 1];
-      const sceneId: SceneId = latest?.sceneId ?? 'window-sea';
+      const sceneId: SceneId = latest?.sceneId ?? 'hk-harbour-dusk';
       const meta = SCENE_META[sceneId];
+      const activeArtist = getArtistPreset(prev.activeArtistId);
       const now = new Date();
       const dateLabel = now.toLocaleDateString('en-US', {
         month: 'short',
@@ -192,7 +264,7 @@ export function TactileApp() {
         timeLabel,
         dayIndex: prev.trialDay,
         cityTrail: prev.patches.slice(-4).map((p) => p.city),
-        privateNote: '', // Real empty private reflection for the user to write!
+        privateNote: '',
         caption: latest?.note || '3AM, still trying to catch my breath',
         sceneId,
         title: meta.title,
@@ -200,7 +272,7 @@ export function TactileApp() {
         texture: meta.textureFallback,
         stem: latest?.stem || 'cello',
         seed: (latest?.seed ?? 417) + Math.floor(Math.random() * 120),
-        artistCredit: ARTIST_CREDIT,
+        artistCredit: activeArtist.credit,
         evolutionStageIndex: prev.patches.length - 1,
         collectedAtPatchCount: prev.patches.length,
         mix: { ...prev.stemMix },
@@ -238,6 +310,7 @@ export function TactileApp() {
 
     commitState((prev) => {
       const meta = SCENE_META[payload.sceneId];
+      const activeArtist = getArtistPreset(prev.activeArtistId);
       const boostedMix: StemMix = {
         cello:
           payload.stem === 'cello'
@@ -247,10 +320,18 @@ export function TactileApp() {
           payload.stem === 'rhodes'
             ? Math.min(1, prev.stemMix.rhodes + 0.14)
             : prev.stemMix.rhodes,
+        guitar:
+          payload.stem === 'guitar'
+            ? Math.min(1, prev.stemMix.guitar + 0.14)
+            : prev.stemMix.guitar,
         air:
           payload.stem === 'air'
             ? Math.min(1, prev.stemMix.air + 0.14)
             : prev.stemMix.air,
+        rain:
+          payload.stem === 'rain'
+            ? Math.min(1, prev.stemMix.rain + 0.14)
+            : prev.stemMix.rain,
       };
 
       const newPatch: CanvasPatch = {
@@ -262,7 +343,7 @@ export function TactileApp() {
         note: payload.note,
         timestamp: new Date().toISOString(),
         seed: 500 + prev.patches.length * 73,
-        artistCredit: ARTIST_CREDIT,
+        artistCredit: activeArtist.credit,
         mix: boostedMix,
       };
 
@@ -305,7 +386,9 @@ export function TactileApp() {
       const nextMix: StemMix = {
         cello: preset.stem === 'cello' ? 0.88 : 0.62,
         rhodes: preset.stem === 'rhodes' ? 0.88 : 0.64,
+        guitar: preset.stem === 'guitar' ? 0.88 : 0.4,
         air: preset.stem === 'air' ? 0.9 : 0.72,
+        rain: preset.stem === 'rain' ? 0.88 : 0.5,
       };
       const newPatch: CanvasPatch = {
         id: `patch-stranger-${Date.now()}`,
@@ -362,7 +445,6 @@ export function TactileApp() {
       ...prev,
       trialState: prev.trialState === 'vaulted' ? 'active' : 'vaulted',
     }));
-    setDiaryViewMode('PERSONAL');
   };
 
   const handleToggleMute = async () => {
@@ -379,9 +461,8 @@ export function TactileApp() {
     setState(fresh);
     setCanvasPhase('EXPLORE');
     setIsSoundscapeOpen(false);
-    setDiaryViewMode('PERSONAL');
     setDemoMode(false);
-    audioEngine.setMix(fresh.stemMix);
+    audioEngine.setArtistPreset(fresh.activeArtistId, true);
     audioEngine.setMuted(false);
     roomHandleRef.current?.publishCanvas({
       senderCity: fresh.userCity,
@@ -401,10 +482,10 @@ export function TactileApp() {
     );
     setExportModalState({
       open: true,
-      sceneId: latest?.sceneId ?? 'window-sea',
+      sceneId: latest?.sceneId ?? 'hk-harbour-dusk',
       seed: latest?.seed,
       cityTrail: uniqueCities.length > 0 ? uniqueCities : ['HK', 'Tokyo', 'London'],
-      artistCredit: ARTIST_CREDIT,
+      artistCredit: getArtistPreset(state.activeArtistId).credit,
       caption: latest?.note,
     });
   };
@@ -421,6 +502,10 @@ export function TactileApp() {
     });
   };
 
+  const latestPatchNote =
+    state.patches[state.patches.length - 1]?.note ||
+    '3AM, still trying to catch my breath';
+
   return (
     <main className="relative min-h-[100dvh] w-full bg-[#14171B] text-white overflow-x-hidden">
       <TopNav
@@ -436,6 +521,7 @@ export function TactileApp() {
         demoMode={demoMode}
         onChangeUserCity={(city) => commitState((prev) => ({ ...prev, userCity: city }))}
         onJoinRoom={handleJoinRoom}
+        onLeaveRoom={handleLeaveRoom}
         onToggleDemoMode={() => {
           setDemoMode((prev) => {
             const next = !prev;
@@ -461,6 +547,8 @@ export function TactileApp() {
           >
             <CanvasLiveView
               patches={state.patches}
+              userCity={state.userCity}
+              activeArtistId={state.activeArtistId}
               canvasPhase={canvasPhase}
               isSoundscapeOpen={isSoundscapeOpen}
               demoMode={demoMode}
@@ -471,6 +559,8 @@ export function TactileApp() {
               onChangePhase={setCanvasPhase}
               onToggleSoundscape={() => setIsSoundscapeOpen((prev) => !prev)}
               onCloseSoundscape={() => setIsSoundscapeOpen(false)}
+              onToggleMute={handleToggleMute}
+              onSelectArtistPreset={handleSelectArtistPreset}
               onChangeMix={(mix) => commitState((prev) => ({ ...prev, stemMix: mix }))}
               onLogHealingInteraction={() =>
                 commitState((prev) => ({
@@ -486,6 +576,24 @@ export function TactileApp() {
           </motion.div>
         )}
 
+        {activeTab === 'world' && (
+          <motion.div
+            key="view-world"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24 }}
+          >
+            <WorldGlobeView
+              peers={peers}
+              userCity={state.userCity}
+              latestNote={latestPatchNote}
+              onListenPreset={handleSelectArtistPreset}
+              onVisitCityCanvas={handleVisitCityCanvas}
+            />
+          </motion.div>
+        )}
+
         {activeTab === 'diary' && (
           <motion.div
             key="view-diary"
@@ -495,14 +603,11 @@ export function TactileApp() {
             transition={{ duration: 0.24 }}
           >
             <VisualDiaryView
-              patches={state.patches}
               memories={state.memories}
               selectedMemoryId={state.selectedMemoryId}
-              diaryViewMode={diaryViewMode}
               trialState={state.trialState}
               trialDay={state.trialDay}
               privacyShield={state.privacyShield}
-              onChangeViewMode={setDiaryViewMode}
               onSelectMemory={(id) =>
                 commitState((prev) => ({ ...prev, selectedMemoryId: id }))
               }
@@ -523,9 +628,6 @@ export function TactileApp() {
               onOpenExport={openMemoryExport}
               onUnlockDiary={() =>
                 commitState((prev) => ({ ...prev, trialState: 'unlocked' }))
-              }
-              onApplyEvolutionMix={(mix) =>
-                commitState((prev) => ({ ...prev, stemMix: mix }))
               }
               onReturnToCanvas={() => handleSelectTab('canvas')}
             />

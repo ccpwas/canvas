@@ -1,20 +1,34 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronUp, Download, RotateCcw, Sparkles, X } from 'lucide-react';
+import {
+  ChevronUp,
+  Download,
+  ExternalLink,
+  HeartHandshake,
+  MapPin,
+  Phone,
+  RotateCcw,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { TornPaperCanvas } from './TornPaperCanvas';
 import { LiveWaveformBars, MiniWaveformIcon } from './WaveformIcon';
 import { TextureSwatch } from './TextureSwatch';
 import { SoundscapePopover } from './SoundscapePopover';
-import { checkNoteModeration } from '@/lib/storage';
+import { checkNoteModeration, ModerationResult } from '@/lib/storage';
 import { audioEngine } from '@/lib/audioEngine';
 import {
-  ARTIST_CREDIT,
+  ArtistPresetId,
   assetPath,
   CanvasPatch,
   CanvasPhase,
-  PATCH_SWATCHES,
+  CITY_DISPLAY_NAMES,
+  getArtistPreset,
+  getLocationSwatches,
   SCENE_META,
   SceneId,
   STEM_OPTIONS,
@@ -24,6 +38,8 @@ import {
 
 interface CanvasLiveViewProps {
   patches: CanvasPatch[];
+  userCity: string;
+  activeArtistId: ArtistPresetId;
   canvasPhase: CanvasPhase;
   isSoundscapeOpen: boolean;
   demoMode: boolean;
@@ -34,6 +50,8 @@ interface CanvasLiveViewProps {
   onChangePhase: (phase: CanvasPhase) => void;
   onToggleSoundscape: () => void;
   onCloseSoundscape: () => void;
+  onToggleMute: () => void;
+  onSelectArtistPreset: (presetId: ArtistPresetId) => void;
   onChangeMix: (mix: StemMix) => void;
   onLogHealingInteraction: () => void;
   onTakePiece: () => void;
@@ -44,6 +62,8 @@ interface CanvasLiveViewProps {
 
 export function CanvasLiveView({
   patches,
+  userCity,
+  activeArtistId,
   canvasPhase,
   isSoundscapeOpen,
   demoMode,
@@ -54,6 +74,8 @@ export function CanvasLiveView({
   onChangePhase,
   onToggleSoundscape,
   onCloseSoundscape,
+  onToggleMute,
+  onSelectArtistPreset,
   onChangeMix,
   onLogHealingInteraction,
   onTakePiece,
@@ -61,10 +83,11 @@ export function CanvasLiveView({
   onOpenExport,
   onOpenDiary,
 }: CanvasLiveViewProps) {
-  const [selectedScene, setSelectedScene] = useState<SceneId>('tokyo-rain-alley');
+  const localSwatches = useMemo(() => getLocationSwatches(userCity), [userCity]);
+  const [selectedScene, setSelectedScene] = useState<SceneId>(localSwatches[0].id);
   const [selectedStem, setSelectedStem] = useState<StemId>('cello');
   const [note, setNote] = useState('');
-  const [moderationWarning, setModerationWarning] = useState<string | null>(null);
+  const [moderationState, setModerationState] = useState<ModerationResult | null>(null);
   const [previewScene, setPreviewScene] = useState<SceneId | null>(null);
   const [pasteFlash, setPasteFlash] = useState(false);
   const [actionToast, setActionToast] = useState<{
@@ -76,10 +99,21 @@ export function CanvasLiveView({
   const audioDockToggleRef = useRef<HTMLButtonElement | null>(null);
   const mobileAudioToggleRef = useRef<HTMLButtonElement | null>(null);
 
+  // Keep selected swatch synced to current location's local preset list
+  useEffect(() => {
+    if (!localSwatches.some((s) => s.id === selectedScene)) {
+      setSelectedScene(localSwatches[0].id);
+    }
+  }, [localSwatches, selectedScene]);
+
+  const activeArtist = getArtistPreset(activeArtistId);
   const latestPatch = patches[patches.length - 1];
   const activeCaption = latestPatch?.note || '3AM, still trying to catch my breath';
-  const currentFocalScene: SceneId = latestPatch?.sceneId || 'window-sea';
+  const currentFocalScene: SceneId = latestPatch?.sceneId || 'hk-harbour-dusk';
   const currentFocalImg = SCENE_META[currentFocalScene]?.imagePath;
+  const activeSwatchMeta =
+    localSwatches.find((s) => s.id === selectedScene) ?? localSwatches[0];
+  const cityFullName = CITY_DISPLAY_NAMES[userCity] || userCity;
 
   const handleStartTake = async () => {
     if (canvasPhase !== 'EXPLORE') return;
@@ -89,6 +123,7 @@ export function CanvasLiveView({
     await audioEngine.playTakeChime();
     onChangePhase('TEARING');
     setPreviewScene(null);
+    setModerationState(null);
     setActionToast({ text: 'Saved to your Visual Diary', showActions: false });
 
     setTimeout(() => {
@@ -116,11 +151,11 @@ export function CanvasLiveView({
     if (trimmed) {
       const mod = checkNoteModeration(trimmed);
       if (!mod.ok) {
-        setModerationWarning(mod.message ?? 'Please keep your note gentle.');
+        setModerationState(mod);
         return;
       }
     }
-    setModerationWarning(null);
+    setModerationState(null);
     await audioEngine.playGiveBackChord(selectedStem);
 
     onGiveBack({
@@ -144,17 +179,18 @@ export function CanvasLiveView({
   };
 
   const renderPatchForm = (variant: 'desktop' | 'mobile') => (
-    <form onSubmit={handleSubmitGiveBack} className="flex flex-col gap-4 md:gap-5">
+    <form onSubmit={handleSubmitGiveBack} className="flex flex-col gap-3.5 md:gap-4">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h2 className="text-[19px] md:text-[21px] font-medium text-white tracking-tight">
+          <h2 className="text-[19px] md:text-[20px] font-medium text-white tracking-tight">
             Patch the Canvas
           </h2>
-          {demoMode && (
-            <p className="text-[11.5px] text-[#F5A64B] mt-0.5">
-              Step 2: Patch the void for the next stranger
-            </p>
-          )}
+          <div className="flex items-center gap-1.5 text-[11.5px] text-[#F5A64B] mt-0.5">
+            <MapPin className="w-3 h-3 shrink-0" />
+            <span>
+              {cityFullName} · {activeSwatchMeta.label} ({activeSwatchMeta.mood})
+            </span>
+          </div>
         </div>
         {demoMode && (
           <button
@@ -172,9 +208,9 @@ export function CanvasLiveView({
         )}
       </div>
 
-      {/* 4 Circular Swatches (3 Global Paintings + 1 V2 Amber Watercolor Texture — Figure 2) */}
+      {/* 4 Location-Scoped Hand-Painted Scene Swatches (User's Current City) */}
       <div className="flex items-center justify-between gap-2 px-0.5">
-        {PATCH_SWATCHES.map((swatch) => (
+        {localSwatches.map((swatch) => (
           <TextureSwatch
             key={swatch.id}
             swatch={swatch}
@@ -184,51 +220,113 @@ export function CanvasLiveView({
         ))}
       </div>
 
-      {/* 3 Indie Music Stem Pills */}
-      <div className="grid grid-cols-3 md:grid-cols-1 gap-1.5 md:gap-2.5">
-        {STEM_OPTIONS.map((stem) => {
+      {/* 5 Indie Music Stem Pills */}
+      <div className="grid grid-cols-2 gap-1.5">
+        {STEM_OPTIONS.map((stem, idx) => {
           const isActive = selectedStem === stem.id;
           return (
             <button
               key={stem.id}
               type="button"
               onClick={() => handleSelectStem(stem.id)}
-              className={`flex items-center justify-center md:justify-start gap-2.5 px-2 py-2.5 md:px-4 md:py-3 rounded-full md:rounded-[14px] text-[11px] md:text-[14px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+              className={`flex items-center gap-2 px-3 py-2 rounded-[13px] text-[12px] font-medium whitespace-nowrap transition-all cursor-pointer ${
+                idx === STEM_OPTIONS.length - 1 ? 'col-span-2 justify-center' : ''
+              } ${
                 isActive
-                  ? 'bg-[#2C2824]/78 border border-[#F5A64B]/85 text-white shadow-[0_0_20px_rgba(245,166,75,0.28)]'
+                  ? 'bg-[#2C2824]/80 border border-[#F5A64B]/85 text-white shadow-[0_0_16px_rgba(245,166,75,0.26)]'
                   : 'bg-white/6 hover:bg-white/10 border border-white/12 text-white/80'
               }`}
             >
-              <MiniWaveformIcon active={isActive} className="hidden md:inline-flex" />
-              <span>{stem.label}</span>
+              <MiniWaveformIcon active={isActive} />
+              <span className="truncate">{stem.label}</span>
             </button>
           );
         })}
       </div>
 
-      {/* Anonymous Note Textarea */}
+      {/* Anonymous Note Input + Layer 1 / Layer 3 Crisis Support Moderation */}
       <div>
         <textarea
           ref={variant === 'desktop' ? noteInputRef : undefined}
           id={`patch-note-input-${variant}`}
           value={note}
           maxLength={80}
-          rows={3}
+          rows={2}
           onChange={(e) => {
             setNote(e.target.value);
-            if (moderationWarning) setModerationWarning(null);
+            if (moderationState) setModerationState(null);
           }}
           placeholder="Leave an anonymous note..."
-          className="w-full rounded-[16px] bg-white/6 border border-white/12 focus:border-[#F5A64B]/65 focus:outline-none px-4 py-3 text-[13.5px] text-white placeholder:text-white/45 resize-none transition-colors"
+          className="w-full rounded-[15px] bg-white/6 border border-white/12 focus:border-[#F5A64B]/65 focus:outline-none px-3.5 py-2.5 text-[13px] text-white placeholder:text-white/45 resize-none transition-colors"
         />
-        <div className="flex items-center justify-between mt-1.5 px-1 text-[11px] text-white/45">
-          <span>{moderationWarning ? '' : 'Anonymous · Gentle space'}</span>
+        <div className="flex items-center justify-between mt-1 px-1 text-[10.5px] text-white/45">
+          <span>Anonymous · Gentle space</span>
           <span>{note.length}/80</span>
         </div>
-        {moderationWarning && (
-          <p className="mt-1.5 text-[11.5px] text-[#F5A64B] bg-[#F5A64B]/10 border border-[#F5A64B]/25 rounded-xl px-3 py-2">
-            {moderationWarning}
+
+        {/* Layer 1 Abusive Filter Prompt */}
+        {moderationState?.severity === 'abusive' && (
+          <p className="mt-2 text-[11.5px] text-[#F5A64B] bg-[#F5A64B]/10 border border-[#F5A64B]/25 rounded-xl px-3 py-2">
+            {moderationState.message}
           </p>
+        )}
+
+        {/* Layer 3 Gentle Crisis Support Card */}
+        {moderationState?.severity === 'crisis' && (
+          <div
+            id="crisis-support-card"
+            className="mt-2.5 rounded-2xl bg-[#1E2430]/95 border border-[#F5A64B]/50 p-3.5 text-left shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+          >
+            <div className="flex items-center gap-2 text-[#FFE2B4] text-[12.5px] font-semibold mb-1.5">
+              <HeartHandshake className="w-4 h-4 text-[#F5A64B] shrink-0" />
+              <span>You don’t have to carry tonight alone</span>
+            </div>
+            <p className="text-[11.5px] text-white/75 leading-relaxed mb-2.5">
+              {moderationState.message}
+            </p>
+            <div className="space-y-1.5 text-[11.5px]">
+              <a
+                href="tel:18111"
+                className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-white transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="w-3 h-3 text-[#F5A64B]" />
+                  HK 24h Mental Health Support
+                </span>
+                <strong className="text-[#F5A64B]">18111</strong>
+              </a>
+              <a
+                href="tel:+85223892222"
+                className="flex items-center justify-between px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-white transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone className="w-3 h-3 text-[#F5A64B]" />
+                  The Samaritans (HK 24h)
+                </span>
+                <strong className="text-[#F5A64B]">2389 2222</strong>
+              </a>
+              <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
+                <a
+                  href="https://www.openup.hk"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-white/75 hover:text-white underline"
+                >
+                  Open Up (24/7 Chat)
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+                <a
+                  href="https://findahelpline.com"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-white/75 hover:text-white underline"
+                >
+                  International Helplines
+                  <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              </div>
+            </div>
+          </div>
         )}
       </div>
 
@@ -236,7 +334,7 @@ export function CanvasLiveView({
       <button
         id={variant === 'desktop' ? 'give-back-submit' : 'give-back-submit-mobile'}
         type="submit"
-        className="w-full py-3.5 rounded-full bg-white hover:bg-[#F5EFE4] active:scale-[0.99] text-neutral-950 font-semibold text-[14.5px] tracking-tight transition-all shadow-[0_8px_28px_rgba(0,0,0,0.35)] cursor-pointer"
+        className="w-full py-3 rounded-full bg-white hover:bg-[#F5EFE4] active:scale-[0.99] text-neutral-950 font-semibold text-[14.5px] tracking-tight transition-all shadow-[0_8px_28px_rgba(0,0,0,0.35)] cursor-pointer"
       >
         Give Back
       </button>
@@ -245,7 +343,7 @@ export function CanvasLiveView({
 
   return (
     <section className="relative w-full h-[100dvh] overflow-hidden select-none">
-      {/* Full-bleed V2 Hybrid World-Scene × Torn-Paper Canvas */}
+      {/* Full-bleed Hybrid World-Scene × Torn-Paper Canvas */}
       <div
         className="absolute inset-0"
         onClick={() => audioEngine.ensureStarted()}
@@ -282,7 +380,7 @@ export function CanvasLiveView({
         </button>
       )}
 
-      {/* Phase 2 (TEARING): Painted Fragment Peeling & Flying Toward Visual Diary Tab */}
+      {/* Phase 2 (TEARING): Painted Fragment Peeling Toward Visual Diary */}
       <AnimatePresence>
         {canvasPhase === 'TEARING' && (
           <motion.div
@@ -305,7 +403,7 @@ export function CanvasLiveView({
         )}
       </AnimatePresence>
 
-      {/* Tactile Paper-Press Confirmation Glow on Give Back */}
+      {/* Tactile Paper-Press Glow on Give Back */}
       <AnimatePresence>
         {pasteFlash && (
           <motion.div
@@ -318,7 +416,7 @@ export function CanvasLiveView({
         )}
       </AnimatePresence>
 
-      {/* High-Contrast Editorial Serif Quote Centered on Dark Indigo Center Patch (Figure 1) */}
+      {/* Editorial Serif Quote Centered on Dark Indigo Center Patch */}
       <div className="pointer-events-none absolute left-[10%] right-[10%] top-[51%] h-[12%] md:left-[38.5%] md:right-auto md:top-[38.5%] md:w-[26%] md:h-[23%] flex items-center justify-center z-10 px-3 text-center">
         <AnimatePresence mode="wait">
           <motion.p
@@ -380,19 +478,36 @@ export function CanvasLiveView({
         )}
       </AnimatePresence>
 
-      {/* Slide-Up Indie Soundscape Popover (Toggled from Bottom-Left Audio Bar — Figure 1) */}
+      {/* Slide-Up Indie Soundscape Popover with 4 Artist Presets & 5 Stems */}
       <SoundscapePopover
         open={isSoundscapeOpen}
         onClose={onCloseSoundscape}
+        activeArtistId={activeArtistId}
         stemMix={stemMix}
         healingPlays={healingPlays}
+        onSelectArtistPreset={onSelectArtistPreset}
         onChangeMix={onChangeMix}
         onLogHealingInteraction={onLogHealingInteraction}
         anchorRef={audioDockToggleRef}
       />
 
-      {/* Desktop Bottom-Left Audio Dock + Exclusive Phase 1 Take Piece Button (Figure 1) */}
-      <div className="hidden md:flex items-center gap-4 fixed left-7 bottom-7 z-20 px-4 py-2.5 rounded-[20px] bg-[#141820]/66 backdrop-blur-2xl border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.52)]">
+      {/* Desktop Bottom-Left Audio Dock + Direct Mute + Exclusive Take Piece */}
+      <div className="hidden md:flex items-center gap-3 fixed left-7 bottom-7 z-20 px-4 py-2.5 rounded-[20px] bg-[#141820]/68 backdrop-blur-2xl border border-white/15 shadow-[0_18px_48px_rgba(0,0,0,0.52)]">
+        <button
+          id="dock-mute-btn"
+          type="button"
+          onClick={onToggleMute}
+          aria-label={isMuted ? 'Unmute Soundscape' : 'Mute Soundscape'}
+          title={isMuted ? 'Unmute Soundscape' : 'Mute Soundscape'}
+          className={`w-8 h-8 rounded-full flex items-center justify-center border transition-colors cursor-pointer ${
+            isMuted
+              ? 'bg-white/8 border-white/15 text-white/50 hover:text-white'
+              : 'bg-[#F5A64B]/15 border-[#F5A64B]/40 text-[#F5A64B] hover:bg-[#F5A64B]/25'
+          }`}
+        >
+          {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+        </button>
+
         <button
           ref={audioDockToggleRef}
           id="soundscape-dock-toggle"
@@ -402,15 +517,19 @@ export function CanvasLiveView({
             onToggleSoundscape();
           }}
           aria-expanded={isSoundscapeOpen}
-          className="flex items-center gap-3.5 text-left group cursor-pointer pr-1"
+          className="flex items-center gap-3 text-left group cursor-pointer pr-1"
         >
-          <LiveWaveformBars count={11} active={!isMuted} />
+          <LiveWaveformBars count={9} active={!isMuted} />
           <div className="flex flex-col">
-            <span className="text-[12.5px] text-white/90 group-hover:text-white transition-colors leading-tight">
-              {ARTIST_CREDIT}
+            <span className="text-[12.5px] text-white/92 group-hover:text-white transition-colors leading-tight">
+              {activeArtist.credit}
             </span>
             <span className="inline-flex items-center gap-1 text-[10.5px] text-[#F5A64B]/90 mt-0.5">
-              <span>{isSoundscapeOpen ? 'Hide Soundscape' : 'Indie Soundscape'}</span>
+              <span>
+                {isSoundscapeOpen
+                  ? 'Hide Soundscape'
+                  : `${activeArtist.trackTitle} · Presets & Mixer`}
+              </span>
               <ChevronUp
                 className={`w-3 h-3 transition-transform duration-200 ${
                   isSoundscapeOpen ? 'rotate-180' : ''
@@ -420,7 +539,6 @@ export function CanvasLiveView({
           </div>
         </button>
 
-        {/* Strict State Machine Rule: Take Piece mounts ONLY in EXPLORE phase */}
         {canvasPhase === 'EXPLORE' && (
           <button
             id="take-piece-desktop"
@@ -442,7 +560,7 @@ export function CanvasLiveView({
         )}
       </div>
 
-      {/* Strict State Machine Rule: Patch the Canvas mounts ONLY in PATCHING phase (Figure 2) */}
+      {/* Desktop Right Floating Patch Panel (PATCHING phase ONLY) */}
       <AnimatePresence>
         {canvasPhase === 'PATCHING' && (
           <motion.aside
@@ -451,7 +569,7 @@ export function CanvasLiveView({
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 42 }}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="hidden md:block fixed right-7 top-1/2 -translate-y-1/2 z-20 w-[340px] rounded-[28px] bg-[#141820]/72 backdrop-blur-2xl border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.62)] p-6"
+            className="hidden md:block fixed right-7 top-1/2 -translate-y-1/2 z-20 w-[356px] max-h-[82vh] overflow-y-auto rounded-[28px] bg-[#141820]/78 backdrop-blur-2xl border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.62)] p-5"
           >
             {renderPatchForm('desktop')}
           </motion.aside>
@@ -460,30 +578,32 @@ export function CanvasLiveView({
 
       {/* Mobile Bottom Frosted Glass Dock (EXPLORE phase) */}
       {canvasPhase === 'EXPLORE' && (
-        <div className="md:hidden fixed left-4 right-4 bottom-5 z-20 rounded-[24px] bg-[#141820]/74 backdrop-blur-2xl border border-white/15 shadow-[0_18px_50px_rgba(0,0,0,0.6)] p-4">
-          <button
-            ref={mobileAudioToggleRef}
-            id="soundscape-dock-toggle-mobile"
-            type="button"
-            onClick={() => {
-              audioEngine.ensureStarted();
-              onToggleSoundscape();
-            }}
-            className="flex items-center justify-between gap-3 mb-3.5 text-left w-full"
-          >
-            <div className="flex items-center gap-3">
+        <div className="md:hidden fixed left-4 right-4 bottom-5 z-20 rounded-[24px] bg-[#141820]/76 backdrop-blur-2xl border border-white/15 shadow-[0_18px_50px_rgba(0,0,0,0.6)] p-4">
+          <div className="flex items-center justify-between gap-2.5 mb-3.5">
+            <button
+              ref={mobileAudioToggleRef}
+              id="soundscape-dock-toggle-mobile"
+              type="button"
+              onClick={() => {
+                audioEngine.ensureStarted();
+                onToggleSoundscape();
+              }}
+              className="flex items-center gap-3 text-left flex-1 min-w-0"
+            >
               <LiveWaveformBars count={7} active={!isMuted} />
-              <div className="text-xs leading-snug">
-                <div className="text-white/60">Indie Soundscape</div>
-                <div className="text-white font-medium">Hana K. — Tokyo</div>
+              <div className="text-xs leading-snug min-w-0">
+                <div className="text-[#F5A64B] truncate">{activeArtist.trackTitle} · Presets</div>
+                <div className="text-white font-medium truncate">
+                  {activeArtist.artistName} — {activeArtist.city}
+                </div>
               </div>
-            </div>
-            <ChevronUp
-              className={`w-4 h-4 text-[#F5A64B] transition-transform ${
-                isSoundscapeOpen ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
+              <ChevronUp
+                className={`w-4 h-4 text-[#F5A64B] shrink-0 transition-transform ${
+                  isSoundscapeOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          </div>
 
           <button
             id="take-piece-mobile"
@@ -503,14 +623,14 @@ export function CanvasLiveView({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="md:hidden fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px] flex items-end"
+            className="md:hidden fixed inset-0 z-30 bg-black/45 backdrop-blur-[2px] flex items-end"
           >
             <motion.div
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 28, stiffness: 280 }}
-              className="w-full rounded-t-[30px] bg-[#141820]/94 backdrop-blur-2xl border-t border-white/18 p-5 pb-7 shadow-[0_-20px_60px_rgba(0,0,0,0.7)]"
+              className="w-full max-h-[82vh] overflow-y-auto rounded-t-[30px] bg-[#141820]/94 backdrop-blur-2xl border-t border-white/18 p-5 pb-7 shadow-[0_-20px_60px_rgba(0,0,0,0.7)]"
             >
               <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-4" />
               {renderPatchForm('mobile')}
