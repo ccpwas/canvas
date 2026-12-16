@@ -84,14 +84,15 @@ export function createInitialGlobalPatches(): CanvasPatch[] {
     {
       id: 'patch-hk-1',
       city: 'HK',
-      sceneId: 'hk-tram-rain',
-      texture: 'indigo',
-      stem: 'rain',
-      note: 'Rain on the harbour glass, finally quiet.',
+      sceneId: 'hk-namsangwai',
+      texture: 'silver',
+      stem: 'air',
+      note: 'Still water at Nam Sang Wai, letting today settle.',
       timestamp: '2026-10-09T21:14:00Z',
       seed: 101,
       artistCredit: 'Sound by Sora T. — Hong Kong',
       mix: { cello: 0.72, rhodes: 0.55, air: 0.8, guitar: 0.35, rain: 0.78 },
+      atmosphere: 'natural',
     },
     {
       id: 'patch-tokyo-2',
@@ -104,6 +105,7 @@ export function createInitialGlobalPatches(): CanvasPatch[] {
       seed: 204,
       artistCredit: ARTIST_CREDIT,
       mix: { cello: 0.58, rhodes: 0.82, air: 0.62, guitar: 0.4, rain: 0.45 },
+      atmosphere: 'natural',
     },
     {
       id: 'patch-london-3',
@@ -116,26 +118,28 @@ export function createInitialGlobalPatches(): CanvasPatch[] {
       seed: 309,
       artistCredit: 'Sound by Lukas M. — Lisbon',
       mix: { cello: 0.55, rhodes: 0.68, air: 0.65, guitar: 0.82, rain: 0.25 },
+      atmosphere: 'natural',
     },
     {
       id: 'patch-now-4',
       city: 'HK',
-      sceneId: 'hk-harbour-dusk',
+      sceneId: 'hk-yuenlong-lrt',
       texture: 'amber',
       stem: 'cello',
-      note: '3AM, still trying to catch my breath',
+      note: 'Evening Light Rail in Yuen Long, finally exhaling.',
       timestamp: '2026-10-12T03:00:00Z',
       seed: 417,
-      artistCredit: ARTIST_CREDIT,
+      artistCredit: 'Sound by Sora T. — Hong Kong',
       mix: { cello: 0.78, rhodes: 0.68, air: 0.72, guitar: 0.35, rain: 0.62 },
+      atmosphere: 'natural',
     },
   ];
 }
 
 export function createFreshState(): AppState {
-  const defaultArtist = getArtistPreset('hana-tokyo');
+  const defaultArtist = getArtistPreset('sora-hk');
   return {
-    canvasId: 'global-living-canvas-v3',
+    canvasId: 'global-living-canvas-v4',
     patches: createInitialGlobalPatches(),
     memories: [],
     selectedMemoryId: '',
@@ -148,6 +152,8 @@ export function createFreshState(): AppState {
     activeArtistId: defaultArtist.id,
     stemMix: { ...defaultArtist.defaultMix },
     isMuted: false,
+    isAnimated: true,
+    atmosphere: 'natural',
     atmosphereX: 0.65,
     atmosphereY: 0.52,
   };

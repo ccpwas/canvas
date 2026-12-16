@@ -5,6 +5,8 @@ export type CanvasPhase = 'EXPLORE' | 'TEARING' | 'PATCHING';
 export type TrialState = 'active' | 'vaulted' | 'unlocked';
 
 export type SceneId =
+  | 'hk-yuenlong-lrt'
+  | 'hk-namsangwai'
   | 'hk-harbour-dusk'
   | 'hk-tram-rain'
   | 'hk-peak-mist'
@@ -17,6 +19,43 @@ export type SceneId =
   | 'european-hills'
   | 'starry-sea'
   | 'amber-paper';
+
+export type AtmosphereMode =
+  | 'natural'
+  | 'golden-dusk'
+  | 'soft-rain'
+  | 'morning-mist'
+  | 'quiet-midnight';
+
+export interface AtmosphereOption {
+  id: AtmosphereMode;
+  label: string;
+  zhLabel: string;
+  accent: string;
+}
+
+export const ATMOSPHERE_OPTIONS: AtmosphereOption[] = [
+  { id: 'natural', label: 'Daylight', zhLabel: '日頭', accent: '#E8DFD1' },
+  { id: 'golden-dusk', label: 'Golden Dusk', zhLabel: '黃昏', accent: '#F5A64B' },
+  { id: 'soft-rain', label: 'Soft Rain', zhLabel: '細雨', accent: '#7DB2E8' },
+  { id: 'morning-mist', label: 'Morning Mist', zhLabel: '薄霧', accent: '#A8D0CB' },
+  { id: 'quiet-midnight', label: 'Midnight', zhLabel: '深夜', accent: '#8E9CE6' },
+];
+
+/**
+ * Resolves the appropriate artwork image path for a scene + atmosphere.
+ * For Nam Sang Wai (南生圍): daytime ('natural') shows the painting with egrets/birds;
+ * night or any other weather atmosphere switches to the calm bird-free variant.
+ */
+export function resolveSceneImagePath(
+  sceneId: SceneId,
+  atmosphere: AtmosphereMode = 'natural'
+): string | undefined {
+  if (sceneId === 'hk-namsangwai' && atmosphere !== 'natural') {
+    return '/scenes/hk-namsangwai-calm.jpg';
+  }
+  return SCENE_META[sceneId]?.imagePath;
+}
 
 export type TextureId = 'indigo' | 'amber' | 'cream' | 'silver';
 export type StemId = 'cello' | 'rhodes' | 'air' | 'guitar' | 'rain';
@@ -55,6 +94,7 @@ export interface CanvasPatch {
   seed: number;
   artistCredit: string;
   mix: StemMix;
+  atmosphere?: AtmosphereMode;
 }
 
 export interface DiaryMemory {
@@ -75,6 +115,7 @@ export interface DiaryMemory {
   evolutionStageIndex: number;
   collectedAtPatchCount: number;
   mix: StemMix;
+  atmosphere?: AtmosphereMode;
 }
 
 export interface WorldCanvasPin {
@@ -106,6 +147,8 @@ export interface AppState {
   activeArtistId: ArtistPresetId;
   stemMix: StemMix;
   isMuted: boolean;
+  isAnimated: boolean;
+  atmosphere: AtmosphereMode;
   atmosphereX: number;
   atmosphereY: number;
 }
@@ -259,6 +302,22 @@ export const SCENE_META: Record<
     textureFallback: TextureId;
   }
 > = {
+  'hk-yuenlong-lrt': {
+    title: '元朗輕鐵 · Yuen Long LRT',
+    location: 'Yuen Long, HK',
+    weatherTime: 'Golden Dusk Avenue',
+    kind: 'painted_scene',
+    imagePath: '/scenes/hk-yuenlong-lrt.jpg',
+    textureFallback: 'amber',
+  },
+  'hk-namsangwai': {
+    title: '南生圍 · Nam Sang Wai',
+    location: 'Yuen Long, HK',
+    weatherTime: 'Wetland Reflection',
+    kind: 'painted_scene',
+    imagePath: '/scenes/hk-namsangwai.jpg',
+    textureFallback: 'silver',
+  },
   'hk-harbour-dusk': {
     title: 'Victoria Harbour Dusk',
     location: 'Hong Kong',
@@ -370,17 +429,17 @@ function makeSwatch(id: SceneId): PatchSwatchOption {
 }
 
 /**
- * Location-scoped patching swatches: users patch using scenes from THEIR current city
+ * Location-scoped patching swatches: users patch using scenes from THEIR current city/district
  * across contrasting local spots, weather, and moods.
  */
 export function getLocationSwatches(city: string): PatchSwatchOption[] {
   switch (city) {
     case 'HK':
       return [
+        makeSwatch('hk-yuenlong-lrt'),
+        makeSwatch('hk-namsangwai'),
         makeSwatch('hk-harbour-dusk'),
         makeSwatch('hk-tram-rain'),
-        makeSwatch('hk-peak-mist'),
-        makeSwatch('hk-shek-o'),
       ];
     case 'Tokyo':
       return [
@@ -419,10 +478,10 @@ export function getLocationSwatches(city: string): PatchSwatchOption[] {
       ];
     default:
       return [
+        makeSwatch('hk-yuenlong-lrt'),
+        makeSwatch('hk-namsangwai'),
         makeSwatch('hk-harbour-dusk'),
         makeSwatch('hk-tram-rain'),
-        makeSwatch('hk-peak-mist'),
-        makeSwatch('hk-shek-o'),
       ];
   }
 }
@@ -445,9 +504,9 @@ export const WORLD_CANVAS_PINS: WorldCanvasPin[] = [
     status: 'live',
     editedAgoLabel: 'Editing right now',
     activeEditors: 3,
-    sceneId: 'hk-harbour-dusk',
-    moodLabel: 'Golden Twilight · Star Ferry',
-    caption: 'Harbour breeze on the upper deck, finally exhaling.',
+    sceneId: 'hk-yuenlong-lrt',
+    moodLabel: 'Golden Dusk · Yuen Long LRT',
+    caption: 'Evening Light Rail in Yuen Long, finally exhaling.',
     artistPresetId: 'sora-hk',
   },
   {
@@ -543,8 +602,8 @@ export const WORLD_CANVAS_PINS: WorldCanvasPin[] = [
     status: 'recent',
     editedAgoLabel: 'Edited 19h ago',
     activeEditors: 0,
-    sceneId: 'hk-peak-mist',
-    moodLabel: 'Misty Hills · Quiet Tea',
+    sceneId: 'tokyo-rain-alley',
+    moodLabel: 'Rainy Lanterns · Jiufen Night',
     caption: 'Quiet mountain rain washing away today’s noise.',
     artistPresetId: 'sora-hk',
   },

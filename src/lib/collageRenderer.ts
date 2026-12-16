@@ -1,4 +1,13 @@
-import { assetPath, CanvasPatch, SCENE_META, SceneId, TextureId } from './types';
+import {
+  assetPath,
+  AtmosphereMode,
+  CanvasPatch,
+  resolveSceneImagePath,
+  SCENE_META,
+  SceneId,
+  TextureId,
+} from './types';
+import { livingShaderEngine } from './livingShaderEngine';
 
 // Deterministic Mulberry32 PRNG for reproducible organic torn paper geometry
 function createRng(seed: number) {
@@ -28,11 +37,14 @@ export function subscribeSceneImages(listener: () => void): () => void {
   };
 }
 
-function getSceneImage(sceneId: SceneId): HTMLImageElement | null {
+function getSceneImage(
+  sceneId: SceneId,
+  atmosphere: AtmosphereMode = 'natural'
+): HTMLImageElement | null {
   if (typeof window === 'undefined') return null;
-  const meta = SCENE_META[sceneId];
-  if (!meta?.imagePath) return null;
-  const url = assetPath(meta.imagePath);
+  const rawPath = resolveSceneImagePath(sceneId, atmosphere);
+  if (!rawPath) return null;
+  const url = assetPath(rawPath);
   const existing = sceneImageCache.get(url);
   if (existing) {
     return existing.complete && existing.naturalWidth > 0 ? existing : null;
@@ -47,11 +59,14 @@ function getSceneImage(sceneId: SceneId): HTMLImageElement | null {
   return null;
 }
 
-export function loadSceneImageAsync(sceneId: SceneId): Promise<HTMLImageElement | null> {
+export function loadSceneImageAsync(
+  sceneId: SceneId,
+  atmosphere: AtmosphereMode = 'natural'
+): Promise<HTMLImageElement | null> {
   if (typeof window === 'undefined') return Promise.resolve(null);
-  const meta = SCENE_META[sceneId];
-  if (!meta?.imagePath) return Promise.resolve(null);
-  const url = assetPath(meta.imagePath);
+  const rawPath = resolveSceneImagePath(sceneId, atmosphere);
+  if (!rawPath) return Promise.resolve(null);
+  const url = assetPath(rawPath);
   const existing = sceneImageCache.get(url);
   if (existing && existing.complete && existing.naturalWidth > 0) {
     return Promise.resolve(existing);
@@ -183,10 +198,12 @@ function insetPolygon(pts: Point[], insetPx: number): Point[] {
 
 function drawCoverImage(
   ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
+  source: HTMLImageElement | HTMLCanvasElement,
   bounds: { x: number; y: number; w: number; h: number }
 ) {
-  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const srcW = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+  const srcH = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+  const imgRatio = srcW / Math.max(1, srcH);
   const boxRatio = bounds.w / Math.max(1, bounds.h);
   let drawW = bounds.w;
   let drawH = bounds.h;
@@ -203,7 +220,50 @@ function drawCoverImage(
     offsetY = bounds.y - (drawH - bounds.h) * 0.5;
   }
 
-  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+  ctx.drawImage(source, offsetX, offsetY, drawW, drawH);
+}
+
+function draw2DAtmosphereFallback(
+  ctx: CanvasRenderingContext2D,
+  bounds: { x: number; y: number; w: number; h: number },
+  atmosphere: AtmosphereMode,
+  timeSec: number,
+  isAnimated: boolean
+) {
+  if (atmosphere === 'natural') return;
+  ctx.save();
+  if (atmosphere === 'golden-dusk') {
+    const g = ctx.createLinearGradient(bounds.x, bounds.y, bounds.x, bounds.y + bounds.h);
+    g.addColorStop(0, 'rgba(245, 166, 75, 0.24)');
+    g.addColorStop(1, 'rgba(184, 96, 36, 0.14)');
+    ctx.fillStyle = g;
+    ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+  } else if (atmosphere === 'soft-rain') {
+    ctx.fillStyle = 'rgba(42, 68, 108, 0.28)';
+    ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    ctx.strokeStyle = 'rgba(210, 228, 248, 0.24)';
+    ctx.lineWidth = 1;
+    const shift = isAnimated ? (timeSec * 36) % bounds.h : 0;
+    for (let i = 0; i < 28; i++) {
+      const rx = bounds.x + ((i * 73) % bounds.w);
+      const ry = bounds.y + (((i * 97 + shift) % bounds.h));
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 4, ry + 18);
+      ctx.stroke();
+    }
+  } else if (atmosphere === 'morning-mist') {
+    const g = ctx.createLinearGradient(bounds.x, bounds.y, bounds.x, bounds.y + bounds.h);
+    g.addColorStop(0, 'rgba(222, 234, 236, 0.26)');
+    g.addColorStop(0.55, 'rgba(214, 228, 226, 0.18)');
+    g.addColorStop(1, 'rgba(200, 218, 218, 0.08)');
+    ctx.fillStyle = g;
+    ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+  } else if (atmosphere === 'quiet-midnight') {
+    ctx.fillStyle = 'rgba(14, 24, 52, 0.42)';
+    ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+  }
+  ctx.restore();
 }
 
 function paintTextureFill(
@@ -297,6 +357,14 @@ function paintTextureFill(
   }
 }
 
+interface LivingFragmentOptions {
+  atmosphere: AtmosphereMode;
+  isAnimated: boolean;
+  timeSec: number;
+  tiltX: number;
+  tiltY: number;
+}
+
 function drawTornFragment(
   ctx: CanvasRenderingContext2D,
   basePoints: Point[],
@@ -309,6 +377,7 @@ function drawTornFragment(
     glowColor?: string;
     glowBlur?: number;
     curledCorner?: boolean;
+    living?: LivingFragmentOptions;
   }
 ) {
   const outerPts = buildTornPolygon(basePoints, seed, options.roughness, 22);
@@ -370,9 +439,39 @@ function drawTornFragment(
   ctx.clip();
 
   if (fill.kind === 'scene') {
-    const img = getSceneImage(fill.sceneId);
+    const atmosphere = options.living?.atmosphere ?? 'natural';
+    const img = getSceneImage(fill.sceneId, atmosphere);
     if (img) {
-      drawCoverImage(ctx, img, bounds);
+      if (
+        options.living &&
+        (options.living.isAnimated || options.living.atmosphere !== 'natural')
+      ) {
+        const shaderCanvas = livingShaderEngine.renderFrame({
+          image: img,
+          sceneId: fill.sceneId,
+          atmosphere: options.living.atmosphere,
+          timeSec: options.living.timeSec,
+          isAnimated: options.living.isAnimated,
+          tiltX: options.living.tiltX,
+          tiltY: options.living.tiltY,
+          width: Math.min(900, Math.max(320, Math.round(bounds.w * 1.4))),
+          height: Math.min(1200, Math.max(320, Math.round(bounds.h * 1.4))),
+        });
+        if (shaderCanvas) {
+          drawCoverImage(ctx, shaderCanvas, bounds);
+        } else {
+          drawCoverImage(ctx, img, bounds);
+          draw2DAtmosphereFallback(
+            ctx,
+            bounds,
+            options.living.atmosphere,
+            options.living.timeSec,
+            options.living.isAnimated
+          );
+        }
+      } else {
+        drawCoverImage(ctx, img, bounds);
+      }
     } else {
       const meta = SCENE_META[fill.sceneId];
       paintTextureFill(ctx, meta?.textureFallback ?? 'amber', bounds, seed);
@@ -483,17 +582,27 @@ export interface CollageRenderOptions {
   pulsePhase?: number;
   /** Optional editorial caption rendered inside the dark indigo center patch */
   centerCaption?: string;
+  /** Whether subtle living GLSL motion + 2.5D parallax is active */
+  isAnimated?: boolean;
+  /** Current Atmosphere Engine lighting & weather mode */
+  atmosphere?: AtmosphereMode;
+  /** Accumulated jump-free animation clock in seconds */
+  timeSec?: number;
+  /** 2.5D parallax tilt X (radians) */
+  tiltX?: number;
+  /** 2.5D parallax tilt Y (radians) */
+  tiltY?: number;
 }
 
 const SURROUNDING_ROTATIONS: SceneId[][] = [
   // Stage 1 (HK)
-  ['tokyo-rain-alley', 'hokkaido-snow', 'starry-sea', 'mediterranean-terrace', 'european-hills', 'lisbon-tram'],
+  ['hk-namsangwai', 'hokkaido-snow', 'starry-sea', 'mediterranean-terrace', 'european-hills', 'lisbon-tram'],
   // Stage 2 (Tokyo)
-  ['mediterranean-terrace', 'tokyo-rain-alley', 'lisbon-tram', 'hokkaido-snow', 'starry-sea', 'european-hills'],
+  ['mediterranean-terrace', 'tokyo-rain-alley', 'lisbon-tram', 'hk-namsangwai', 'starry-sea', 'european-hills'],
   // Stage 3 (London)
-  ['mediterranean-terrace', 'hokkaido-snow', 'lisbon-tram', 'tokyo-rain-alley', 'european-hills', 'starry-sea'],
-  // Stage 4 (Now — exact match to Figure 1 & Figure 4!)
-  ['mediterranean-terrace', 'hokkaido-snow', 'lisbon-tram', 'tokyo-rain-alley', 'european-hills', 'starry-sea'],
+  ['mediterranean-terrace', 'hokkaido-snow', 'lisbon-tram', 'tokyo-rain-alley', 'hk-namsangwai', 'starry-sea'],
+  // Stage 4 (Now)
+  ['hk-namsangwai', 'hokkaido-snow', 'lisbon-tram', 'tokyo-rain-alley', 'european-hills', 'starry-sea'],
 ];
 
 export function renderHybridCollage(
@@ -510,6 +619,11 @@ export function renderHybridCollage(
     isCutoutVoid = false,
     showCurledCorner = true,
     pulsePhase = 0,
+    isAnimated = true,
+    atmosphere = 'natural',
+    timeSec = 0,
+    tiltX = 0,
+    tiltY = 0,
   } = opts;
 
   const activeCount = Math.max(1, Math.min(patches.length, stageCount ?? patches.length));
@@ -744,7 +858,7 @@ export function renderHybridCollage(
     ctx.restore();
   } else {
     const activeScene: SceneId =
-      previewScene ?? focalSceneOverride ?? latestPatch?.sceneId ?? 'window-sea';
+      previewScene ?? focalSceneOverride ?? latestPatch?.sceneId ?? 'hk-yuenlong-lrt';
     const meta = SCENE_META[activeScene];
     const fill =
       meta?.kind === 'torn_paper_bridge'
@@ -758,6 +872,13 @@ export function renderHybridCollage(
       glowColor: 'rgba(245, 166, 75, 0.76)',
       glowBlur: scaleRef * 0.04,
       curledCorner: showCurledCorner && !previewScene,
+      living: {
+        atmosphere,
+        isAnimated,
+        timeSec,
+        tiltX,
+        tiltY,
+      },
     });
   }
 }
@@ -771,7 +892,8 @@ export function renderDiaryArtworkCard(
   width: number,
   height: number,
   sceneId: SceneId,
-  seed: number
+  seed: number,
+  living?: LivingFragmentOptions
 ) {
   const scaleRef = Math.min(width, height);
   const roughness = Math.max(3.5, scaleRef * 0.015);
@@ -831,30 +953,23 @@ export function renderDiaryArtworkCard(
       roughness: roughness * 0.95,
       deckleWidth: deckle * 1.25,
       shadowBlur: scaleRef * 0.042,
+      living,
     }
   );
 }
 
-export async function renderKeepsakeBlob(params: {
-  sceneId: SceneId;
-  seed?: number;
-  cityTrail: string[];
-  artistCredit: string;
-  caption?: string;
-  mode: 'wallpaper' | 'story';
-}): Promise<Blob> {
-  await loadSceneImageAsync(params.sceneId);
-
-  const width = 1080;
-  const height = 1920;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable');
-
-  renderDiaryArtworkCard(ctx, width, height, params.sceneId, params.seed ?? 417);
-
+function drawKeepsakeOverlay(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  params: {
+    cityTrail: string[];
+    artistCredit: string;
+    caption?: string;
+    mode: 'wallpaper' | 'story';
+  }
+) {
+  const scale = width / 1080;
   // Subtle bottom gradient vignette for crisp watermark readability
   const vig = ctx.createLinearGradient(0, height * 0.66, 0, height);
   vig.addColorStop(0, 'rgba(12, 16, 22, 0)');
@@ -867,10 +982,10 @@ export async function renderKeepsakeBlob(params: {
 
   if (params.mode === 'story' && params.caption) {
     ctx.save();
-    ctx.font = '400 54px Georgia, "Newsreader", "Times New Roman", serif';
+    ctx.font = `400 ${Math.round(54 * scale)}px Georgia, "Newsreader", "Times New Roman", serif`;
     ctx.fillStyle = 'rgba(252, 248, 240, 0.96)';
     ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
-    ctx.shadowBlur = 24;
+    ctx.shadowBlur = 24 * scale;
 
     const words = params.caption.split(' ');
     const lines: string[] = [];
@@ -886,9 +1001,9 @@ export async function renderKeepsakeBlob(params: {
     }
     if (current) lines.push(current);
 
-    const startY = height * 0.76 - (lines.length - 1) * 36;
+    const startY = height * 0.76 - (lines.length - 1) * 36 * scale;
     lines.forEach((line, idx) => {
-      ctx.fillText(line, width / 2, startY + idx * 72);
+      ctx.fillText(line, width / 2, startY + idx * 72 * scale);
     });
     ctx.restore();
   }
@@ -897,16 +1012,47 @@ export async function renderKeepsakeBlob(params: {
   const shortArtist = params.artistCredit.split('—')[0].trim();
 
   ctx.save();
-  ctx.font = '500 32px Inter, system-ui, -apple-system, sans-serif';
+  ctx.font = `500 ${Math.round(32 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
   ctx.fillStyle = 'rgba(248, 244, 236, 0.94)';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
-  ctx.shadowBlur = 10;
-  ctx.fillText(trailLabel, width / 2, height - 126);
+  ctx.shadowBlur = 10 * scale;
+  ctx.fillText(trailLabel, width / 2, height - 126 * scale);
 
-  ctx.font = '400 28px Inter, system-ui, -apple-system, sans-serif';
+  ctx.font = `400 ${Math.round(28 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
   ctx.fillStyle = 'rgba(232, 226, 216, 0.8)';
-  ctx.fillText(shortArtist, width / 2, height - 80);
+  ctx.fillText(shortArtist, width / 2, height - 80 * scale);
   ctx.restore();
+}
+
+export async function renderKeepsakeBlob(params: {
+  sceneId: SceneId;
+  atmosphere?: AtmosphereMode;
+  seed?: number;
+  cityTrail: string[];
+  artistCredit: string;
+  caption?: string;
+  mode: 'wallpaper' | 'story';
+}): Promise<Blob> {
+  const atmosphere = params.atmosphere ?? 'natural';
+  await loadSceneImageAsync(params.sceneId, atmosphere);
+
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+  renderDiaryArtworkCard(ctx, width, height, params.sceneId, params.seed ?? 417, {
+    atmosphere,
+    isAnimated: false,
+    timeSec: 0,
+    tiltX: 0,
+    tiltY: 0,
+  });
+
+  drawKeepsakeOverlay(ctx, width, height, params);
 
   return new Promise((resolve, reject) => {
     canvas.toBlob(
@@ -917,5 +1063,102 @@ export async function renderKeepsakeBlob(params: {
       'image/png',
       1
     );
+  });
+}
+
+/**
+ * Exports a calm, subtle 5-second animated 9:16 video loop (.webm or .mp4)
+ * featuring the GLSL living motion, Atmosphere Engine weather, and slow 2.5D breathing parallax.
+ */
+export async function renderAnimatedKeepsakeBlob(params: {
+  sceneId: SceneId;
+  atmosphere?: AtmosphereMode;
+  seed?: number;
+  cityTrail: string[];
+  artistCredit: string;
+  caption?: string;
+  mode: 'wallpaper' | 'story';
+  durationMs?: number;
+  onProgress?: (pct: number) => void;
+}): Promise<{ blob: Blob; extension: string; mimeType: string }> {
+  const atmosphere = params.atmosphere ?? 'natural';
+  await loadSceneImageAsync(params.sceneId, atmosphere);
+
+  if (typeof MediaRecorder === 'undefined') {
+    throw new Error('Animated video export is not supported in this browser.');
+  }
+
+  const width = 720;
+  const height = 1280;
+  const durationMs = params.durationMs ?? 5000;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D context unavailable');
+
+  const candidateTypes = [
+    { mime: 'video/mp4;codecs=avc1', ext: 'mp4' },
+    { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+    { mime: 'video/webm;codecs=vp8', ext: 'webm' },
+    { mime: 'video/webm', ext: 'webm' },
+  ];
+  const chosen =
+    candidateTypes.find((c) => MediaRecorder.isTypeSupported(c.mime)) ?? {
+      mime: '',
+      ext: 'webm',
+    };
+
+  const stream = canvas.captureStream(30);
+  const recorder = chosen.mime
+    ? new MediaRecorder(stream, { mimeType: chosen.mime, videoBitsPerSecond: 4_500_000 })
+    : new MediaRecorder(stream);
+
+  const chunks: BlobPart[] = [];
+  recorder.ondataavailable = (e) => {
+    if (e.data && e.data.size > 0) chunks.push(e.data);
+  };
+
+  return new Promise((resolve, reject) => {
+    recorder.onerror = () => reject(new Error('Failed to record animated keepsake'));
+    recorder.onstop = () => {
+      const mimeType = chosen.mime || 'video/webm';
+      resolve({
+        blob: new Blob(chunks, { type: mimeType }),
+        extension: chosen.ext,
+        mimeType,
+      });
+    };
+
+    recorder.start(200);
+    const startMs = performance.now();
+
+    const step = (now: number) => {
+      const elapsedMs = now - startMs;
+      const progress = Math.min(1, elapsedMs / durationMs);
+      const timeSec = elapsedMs / 1000;
+      // Smooth full-cycle breathing 2.5D parallax sweep over the 5s loop
+      const angle = progress * Math.PI * 2;
+      const tiltX = Math.sin(angle) * 0.22;
+      const tiltY = Math.cos(angle) * 0.28;
+
+      renderDiaryArtworkCard(ctx, width, height, params.sceneId, params.seed ?? 417, {
+        atmosphere,
+        isAnimated: true,
+        timeSec,
+        tiltX,
+        tiltY,
+      });
+      drawKeepsakeOverlay(ctx, width, height, params);
+      params.onProgress?.(Math.round(progress * 100));
+
+      if (elapsedMs < durationMs) {
+        requestAnimationFrame(step);
+      } else {
+        recorder.stop();
+      }
+    };
+
+    requestAnimationFrame(step);
   });
 }

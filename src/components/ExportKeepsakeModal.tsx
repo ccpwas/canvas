@@ -1,16 +1,29 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Download, Share2, X } from 'lucide-react';
+import {
+  Check,
+  Download,
+  Film,
+  Image as ImageIcon,
+  Share2,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { TornPaperCanvas } from './TornPaperCanvas';
-import { renderKeepsakeBlob } from '@/lib/collageRenderer';
-import { SceneId } from '@/lib/types';
+import {
+  renderAnimatedKeepsakeBlob,
+  renderKeepsakeBlob,
+} from '@/lib/collageRenderer';
+import { AtmosphereMode, SceneId } from '@/lib/types';
 
 interface ExportKeepsakeModalProps {
   open: boolean;
   onClose: () => void;
   sceneId: SceneId;
+  atmosphere?: AtmosphereMode;
+  defaultAnimated?: boolean;
   seed?: number;
   cityTrail: string[];
   artistCredit: string;
@@ -21,13 +34,25 @@ export function ExportKeepsakeModal({
   open,
   onClose,
   sceneId,
+  atmosphere = 'natural',
+  defaultAnimated = true,
   seed,
   cityTrail,
   artistCredit,
   caption,
 }: ExportKeepsakeModalProps) {
-  const [busyMode, setBusyMode] = useState<'wallpaper' | 'story' | null>(null);
+  const [previewAnimated, setPreviewAnimated] = useState<boolean>(defaultAnimated);
+  const [busyMode, setBusyMode] = useState<'static' | 'animated' | 'story' | null>(null);
+  const [recordProgress, setRecordProgress] = useState<number>(0);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setPreviewAnimated(defaultAnimated);
+      setStatusMessage(null);
+      setRecordProgress(0);
+    }
+  }, [open, defaultAnimated]);
 
   const shortArtist = artistCredit.split('—')[0].trim();
   const trailText = `Evolved in ${cityTrail.slice(0, 3).join(' · ')}`;
@@ -43,23 +68,53 @@ export function ExportKeepsakeModal({
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
-  const handleSaveWallpaper = async () => {
+  const handleSaveStatic = async () => {
     try {
-      setBusyMode('wallpaper');
+      setBusyMode('static');
       setStatusMessage(null);
       const blob = await renderKeepsakeBlob({
         sceneId,
+        atmosphere,
         seed,
         cityTrail,
         artistCredit,
         mode: 'wallpaper',
       });
-      triggerDownload(blob, 'keepsake-wallpaper.png');
-      setStatusMessage('Saved 1080×1920 wallpaper (keepsake-wallpaper.png)');
+      triggerDownload(blob, 'keepsake-static-wallpaper.png');
+      setStatusMessage('Saved static 1080×1920 PNG (keepsake-static-wallpaper.png)');
     } catch {
-      setStatusMessage('Could not render wallpaper. Please try again.');
+      setStatusMessage('Could not render static wallpaper. Please try again.');
     } finally {
       setBusyMode(null);
+    }
+  };
+
+  const handleSaveAnimated = async () => {
+    try {
+      setBusyMode('animated');
+      setRecordProgress(0);
+      setStatusMessage(null);
+      const { blob, extension } = await renderAnimatedKeepsakeBlob({
+        sceneId,
+        atmosphere,
+        seed,
+        cityTrail,
+        artistCredit,
+        caption,
+        mode: 'wallpaper',
+        durationMs: 5000,
+        onProgress: setRecordProgress,
+      });
+      const filename = `keepsake-living-loop.${extension}`;
+      triggerDownload(blob, filename);
+      setStatusMessage(`Saved 5s animated keepsake (${filename})`);
+    } catch {
+      setStatusMessage(
+        'Animated video export requires MediaRecorder support in your browser.'
+      );
+    } finally {
+      setBusyMode(null);
+      setRecordProgress(0);
     }
   };
 
@@ -69,6 +124,7 @@ export function ExportKeepsakeModal({
       setStatusMessage(null);
       const blob = await renderKeepsakeBlob({
         sceneId,
+        atmosphere,
         seed,
         cityTrail,
         artistCredit,
@@ -116,7 +172,7 @@ export function ExportKeepsakeModal({
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ duration: 0.22 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[390px] md:max-w-[780px] rounded-[30px] bg-[#16191E]/94 backdrop-blur-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.75)] p-5 md:p-8 text-white"
+            className="relative w-full max-w-[390px] md:max-w-[780px] rounded-[30px] bg-[#16191E]/94 backdrop-blur-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.75)] p-5 md:p-8 text-white max-h-[92vh] overflow-y-auto"
           >
             <button
               type="button"
@@ -129,14 +185,48 @@ export function ExportKeepsakeModal({
 
             <div className="flex flex-col md:flex-row items-center gap-6 md:gap-9">
               <div className="flex flex-col items-center shrink-0">
-                <h2 className="md:hidden text-lg font-medium tracking-tight mb-4">
+                <h2 className="md:hidden text-lg font-medium tracking-tight mb-3">
                   Export Keepsake
                 </h2>
-                <div className="relative w-[228px] sm:w-[252px] aspect-[9/16] rounded-[24px] overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
+
+                {/* Preview Static / Living Toggle */}
+                <div className="inline-flex items-center p-1 rounded-full bg-white/6 border border-white/12 mb-3">
+                  <button
+                    id="export-preview-static"
+                    type="button"
+                    onClick={() => setPreviewAnimated(false)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-medium transition-all cursor-pointer ${
+                      !previewAnimated
+                        ? 'bg-white/16 text-white'
+                        : 'text-white/55 hover:text-white/85'
+                    }`}
+                  >
+                    <ImageIcon className="w-3 h-3" />
+                    <span>Static</span>
+                  </button>
+                  <button
+                    id="export-preview-animated"
+                    type="button"
+                    onClick={() => setPreviewAnimated(true)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11.5px] font-medium transition-all cursor-pointer ${
+                      previewAnimated
+                        ? 'bg-[#F5A64B]/25 text-[#FFE5BE]'
+                        : 'text-white/55 hover:text-white/85'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3 text-[#F5A64B]" />
+                    <span>Living</span>
+                  </button>
+                </div>
+
+                <div className="relative w-[220px] sm:w-[244px] aspect-[9/16] rounded-[24px] overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
                   <TornPaperCanvas
                     mode="diary-card"
                     diarySceneId={sceneId}
                     diarySeed={seed ?? 417}
+                    isAnimated={previewAnimated}
+                    atmosphere={atmosphere}
+                    enableParallax={previewAnimated}
                   />
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-14 pb-4 px-3 bg-gradient-to-t from-[#0D1015]/88 via-[#0D1015]/48 to-transparent text-center">
                     <p className="text-[11px] font-medium text-white/90 tracking-wide">
@@ -152,24 +242,39 @@ export function ExportKeepsakeModal({
                   Export Keepsake
                 </h2>
                 <p className="hidden md:block text-sm text-white/60 leading-relaxed mb-6">
-                  Save your hand-painted keepsake as a crisp 1080×1920 lockscreen
-                  wallpaper or shareable Story card with city evolution and
-                  independent artist attribution.
+                  Export your watercolor keepsake as a crisp static 1080×1920 PNG or a
+                  slow, meditative 5-second animated video loop with 2.5D parallax and
+                  live weather atmosphere.
                 </p>
 
                 <div className="space-y-3 w-full">
                   <button
-                    id="export-save-wallpaper"
+                    id="export-save-static"
                     type="button"
                     disabled={busyMode !== null}
-                    onClick={handleSaveWallpaper}
+                    onClick={handleSaveStatic}
                     className="w-full py-3.5 px-5 rounded-full bg-white/10 hover:bg-white/16 border border-white/20 text-white text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer disabled:opacity-60"
                   >
                     <Download className="w-4 h-4 text-[#F5A64B]" />
                     <span>
-                      {busyMode === 'wallpaper'
+                      {busyMode === 'static'
                         ? 'Rendering 1080×1920 PNG…'
-                        : 'Save 9:16 Wallpaper'}
+                        : 'Save Static PNG (9:16)'}
+                    </span>
+                  </button>
+
+                  <button
+                    id="export-save-animated"
+                    type="button"
+                    disabled={busyMode !== null}
+                    onClick={handleSaveAnimated}
+                    className="w-full py-3.5 px-5 rounded-full bg-[#F5A64B]/18 hover:bg-[#F5A64B]/26 border border-[#F5A64B]/55 text-[#FFE5BE] text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
+                  >
+                    <Film className="w-4 h-4 text-[#F5A64B]" />
+                    <span>
+                      {busyMode === 'animated'
+                        ? `Recording Living Loop (${recordProgress}%)…`
+                        : 'Save Animated Loop (5s Video)'}
                     </span>
                   </button>
 
@@ -178,7 +283,7 @@ export function ExportKeepsakeModal({
                     type="button"
                     disabled={busyMode !== null}
                     onClick={handleShareStory}
-                    className="w-full py-3.5 px-5 rounded-full bg-white/8 hover:bg-white/14 border border-white/16 text-white text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
+                    className="w-full py-3 px-5 rounded-full bg-white/6 hover:bg-white/12 border border-white/14 text-white/85 text-[13.5px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
                   >
                     <Share2 className="w-4 h-4 text-white/75" />
                     <span>
@@ -195,7 +300,7 @@ export function ExportKeepsakeModal({
                 )}
 
                 <div className="mt-5 pt-4 border-t border-white/10 text-[11.5px] text-white/45 flex items-center justify-between">
-                  <span>1080 × 1920 PNG · Lossless</span>
+                  <span>Static PNG · 5s Animated Loop</span>
                   <span>Free Keepsake</span>
                 </div>
               </div>

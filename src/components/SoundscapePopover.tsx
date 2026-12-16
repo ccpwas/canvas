@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Disc3, Star } from 'lucide-react';
+import { Disc3, Star, X } from 'lucide-react';
 import { audioEngine } from '@/lib/audioEngine';
 import {
   ARTIST_PRESETS,
@@ -22,6 +22,7 @@ interface SoundscapePopoverProps {
   onChangeMix: (mix: StemMix) => void;
   onLogHealingInteraction: () => void;
   anchorRef?: React.RefObject<HTMLElement | null>;
+  mobileAnchorRef?: React.RefObject<HTMLElement | null>;
 }
 
 export function SoundscapePopover({
@@ -34,6 +35,7 @@ export function SoundscapePopover({
   onChangeMix,
   onLogHealingInteraction,
   anchorRef,
+  mobileAnchorRef,
 }: SoundscapePopoverProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const countedRef = useRef(false);
@@ -44,12 +46,13 @@ export function SoundscapePopover({
       const target = e.target as Node;
       if (panelRef.current?.contains(target)) return;
       if (anchorRef?.current?.contains(target)) return;
+      if (mobileAnchorRef?.current?.contains(target)) return;
       e.stopPropagation();
       onClose();
     };
     window.addEventListener('pointerdown', handlePointerDown, true);
     return () => window.removeEventListener('pointerdown', handlePointerDown, true);
-  }, [open, onClose, anchorRef]);
+  }, [open, onClose, anchorRef, mobileAnchorRef]);
 
   const handleSlider = async (id: StemId, value: number) => {
     await audioEngine.ensureStarted();
@@ -81,13 +84,24 @@ export function SoundscapePopover({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 12, scale: 0.97 }}
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed left-4 right-4 bottom-[126px] md:left-7 md:right-auto md:bottom-[92px] md:w-[336px] max-h-[72vh] overflow-y-auto z-30 rounded-[24px] bg-[#141820]/86 backdrop-blur-2xl border border-white/15 shadow-[0_24px_65px_rgba(0,0,0,0.68)] p-5 text-white"
+          className="fixed left-4 right-4 bottom-[164px] md:left-7 md:right-auto md:bottom-[92px] md:w-[336px] max-h-[68vh] overflow-y-auto z-30 rounded-[24px] bg-[#141820]/90 backdrop-blur-2xl border border-white/15 shadow-[0_24px_65px_rgba(0,0,0,0.68)] p-5 text-white"
         >
           <div className="flex items-center justify-between mb-3.5">
             <h2 className="text-[16px] font-medium text-white tracking-tight">
               Indie Soundscape
             </h2>
-            <span className="text-[10.5px] text-white/50">5 Stems · Synced</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[10.5px] text-white/50">5 Stems · Synced</span>
+              <button
+                id="soundscape-popover-close"
+                type="button"
+                onClick={onClose}
+                aria-label="Close Indie Soundscape"
+                className="w-6 h-6 rounded-full bg-white/8 hover:bg-white/16 flex items-center justify-center text-white/65 hover:text-white cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           {/* Indie Artist Preset Selector */}

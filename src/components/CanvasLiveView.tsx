@@ -4,9 +4,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronUp,
+  CloudSun,
   Download,
   ExternalLink,
   HeartHandshake,
+  Image as ImageIcon,
   MapPin,
   Phone,
   RotateCcw,
@@ -24,12 +26,14 @@ import { audioEngine } from '@/lib/audioEngine';
 import {
   ArtistPresetId,
   assetPath,
+  ATMOSPHERE_OPTIONS,
+  AtmosphereMode,
   CanvasPatch,
   CanvasPhase,
   CITY_DISPLAY_NAMES,
   getArtistPreset,
   getLocationSwatches,
-  SCENE_META,
+  resolveSceneImagePath,
   SceneId,
   STEM_OPTIONS,
   StemId,
@@ -44,6 +48,8 @@ interface CanvasLiveViewProps {
   isSoundscapeOpen: boolean;
   demoMode: boolean;
   isMuted: boolean;
+  isAnimated: boolean;
+  atmosphere: AtmosphereMode;
   stemMix: StemMix;
   healingPlays: number;
   incomingToast: string | null;
@@ -51,11 +57,18 @@ interface CanvasLiveViewProps {
   onToggleSoundscape: () => void;
   onCloseSoundscape: () => void;
   onToggleMute: () => void;
+  onToggleAnimated: () => void;
+  onChangeAtmosphere: (mode: AtmosphereMode) => void;
   onSelectArtistPreset: (presetId: ArtistPresetId) => void;
   onChangeMix: (mix: StemMix) => void;
   onLogHealingInteraction: () => void;
   onTakePiece: () => void;
-  onGiveBack: (payload: { sceneId: SceneId; stem: StemId; note: string }) => void;
+  onGiveBack: (payload: {
+    sceneId: SceneId;
+    stem: StemId;
+    note: string;
+    atmosphere: AtmosphereMode;
+  }) => void;
   onOpenExport: () => void;
   onOpenDiary: () => void;
 }
@@ -68,6 +81,8 @@ export function CanvasLiveView({
   isSoundscapeOpen,
   demoMode,
   isMuted,
+  isAnimated,
+  atmosphere,
   stemMix,
   healingPlays,
   incomingToast,
@@ -75,6 +90,8 @@ export function CanvasLiveView({
   onToggleSoundscape,
   onCloseSoundscape,
   onToggleMute,
+  onToggleAnimated,
+  onChangeAtmosphere,
   onSelectArtistPreset,
   onChangeMix,
   onLogHealingInteraction,
@@ -89,6 +106,7 @@ export function CanvasLiveView({
   const [note, setNote] = useState('');
   const [moderationState, setModerationState] = useState<ModerationResult | null>(null);
   const [previewScene, setPreviewScene] = useState<SceneId | null>(null);
+  const [atmosphereOpen, setAtmosphereOpen] = useState(false);
   const [pasteFlash, setPasteFlash] = useState(false);
   const [actionToast, setActionToast] = useState<{
     text: string;
@@ -107,10 +125,12 @@ export function CanvasLiveView({
   }, [localSwatches, selectedScene]);
 
   const activeArtist = getArtistPreset(activeArtistId);
+  const activeAtmosphereOption =
+    ATMOSPHERE_OPTIONS.find((a) => a.id === atmosphere) ?? ATMOSPHERE_OPTIONS[0];
   const latestPatch = patches[patches.length - 1];
-  const activeCaption = latestPatch?.note || '3AM, still trying to catch my breath';
-  const currentFocalScene: SceneId = latestPatch?.sceneId || 'hk-harbour-dusk';
-  const currentFocalImg = SCENE_META[currentFocalScene]?.imagePath;
+  const activeCaption = latestPatch?.note || 'Evening Light Rail in Yuen Long, finally exhaling.';
+  const currentFocalScene: SceneId = latestPatch?.sceneId || 'hk-yuenlong-lrt';
+  const currentFocalImg = resolveSceneImagePath(currentFocalScene, atmosphere);
   const activeSwatchMeta =
     localSwatches.find((s) => s.id === selectedScene) ?? localSwatches[0];
   const cityFullName = CITY_DISPLAY_NAMES[userCity] || userCity;
@@ -162,6 +182,7 @@ export function CanvasLiveView({
       sceneId: selectedScene,
       stem: selectedStem,
       note: trimmed || 'Leaving a quiet piece of warmth for whoever arrives next.',
+      atmosphere,
     });
 
     setPasteFlash(true);
@@ -188,7 +209,7 @@ export function CanvasLiveView({
           <div className="flex items-center gap-1.5 text-[11.5px] text-[#F5A64B] mt-0.5">
             <MapPin className="w-3 h-3 shrink-0" />
             <span>
-              {cityFullName} · {activeSwatchMeta.label} ({activeSwatchMeta.mood})
+              {cityFullName} · {activeSwatchMeta.label} ({activeAtmosphereOption.label})
             </span>
           </div>
         </div>
@@ -208,7 +229,7 @@ export function CanvasLiveView({
         )}
       </div>
 
-      {/* 4 Location-Scoped Hand-Painted Scene Swatches (User's Current City) */}
+      {/* 4 Location-Scoped Hand-Painted Scene Swatches (User's Current City / Yuen Long HK) */}
       <div className="flex items-center justify-between gap-2 px-0.5">
         {localSwatches.map((swatch) => (
           <TextureSwatch
@@ -218,6 +239,37 @@ export function CanvasLiveView({
             onClick={() => handleSelectSwatch(swatch.id)}
           />
         ))}
+      </div>
+
+      {/* Weather / Mood Atmosphere Engine Selector (Zero Extra Image Quota) */}
+      <div>
+        <div className="flex items-center justify-between text-[10.5px] text-white/55 mb-1.5 px-0.5">
+          <span>Atmosphere · Weather &amp; Light</span>
+          <span className="text-[#F5A64B]/85">{activeAtmosphereOption.zhLabel}</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {ATMOSPHERE_OPTIONS.map((opt) => {
+            const active = atmosphere === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => onChangeAtmosphere(opt.id)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-all cursor-pointer ${
+                  active
+                    ? 'bg-[#2C2824]/90 border border-[#F5A64B]/85 text-white shadow-[0_0_12px_rgba(245,166,75,0.22)]'
+                    : 'bg-white/6 hover:bg-white/12 border border-white/12 text-white/75'
+                }`}
+              >
+                <span
+                  className="w-2 h-2 rounded-full shrink-0"
+                  style={{ backgroundColor: opt.accent }}
+                />
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 5 Indie Music Stem Pills */}
@@ -274,7 +326,8 @@ export function CanvasLiveView({
         {/* Layer 3 Gentle Crisis Support Card */}
         {moderationState?.severity === 'crisis' && (
           <div
-            id="crisis-support-card"
+            id={`crisis-support-card-${variant}`}
+            data-crisis-card="true"
             className="mt-2.5 rounded-2xl bg-[#1E2430]/95 border border-[#F5A64B]/50 p-3.5 text-left shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
           >
             <div className="flex items-center gap-2 text-[#FFE2B4] text-[12.5px] font-semibold mb-1.5">
@@ -355,6 +408,9 @@ export function CanvasLiveView({
           isCutoutVoid={canvasPhase === 'TEARING' || canvasPhase === 'PATCHING'}
           showCurledCorner={canvasPhase === 'EXPLORE'}
           animatePulse={canvasPhase !== 'EXPLORE' || demoMode}
+          isAnimated={isAnimated}
+          atmosphere={atmosphere}
+          enableParallax={canvasPhase === 'EXPLORE'}
         />
       </div>
 
@@ -489,6 +545,7 @@ export function CanvasLiveView({
         onChangeMix={onChangeMix}
         onLogHealingInteraction={onLogHealingInteraction}
         anchorRef={audioDockToggleRef}
+        mobileAnchorRef={mobileAudioToggleRef}
       />
 
       {/* Desktop Bottom-Left Audio Dock + Direct Mute + Exclusive Take Piece */}
@@ -560,6 +617,108 @@ export function CanvasLiveView({
         )}
       </div>
 
+      {/* Desktop Bottom-Right Direct Static/Living Toggle + Atmosphere Engine + Export */}
+      {canvasPhase === 'EXPLORE' && (
+        <div className="hidden md:flex items-center gap-2 fixed right-7 bottom-7 z-20">
+          {/* Atmosphere Popover */}
+          <div className="relative">
+            <AnimatePresence>
+              {atmosphereOpen && (
+                <motion.div
+                  id="atmosphere-popover"
+                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: 8, scale: 0.96 }}
+                  transition={{ duration: 0.16 }}
+                  className="absolute right-0 bottom-13 w-[224px] rounded-[20px] bg-[#141820]/94 backdrop-blur-2xl border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.7)] p-2.5"
+                >
+                  <div className="px-2 py-1 text-[10.5px] font-medium text-white/50 flex items-center justify-between">
+                    <span>Atmosphere Engine</span>
+                    <span>Weather &amp; Light</span>
+                  </div>
+                  <div className="space-y-1 mt-1">
+                    {ATMOSPHERE_OPTIONS.map((opt) => {
+                      const active = atmosphere === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            onChangeAtmosphere(opt.id);
+                            setAtmosphereOpen(false);
+                          }}
+                          className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[12px] font-medium transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[#2C2824]/90 border border-[#F5A64B]/70 text-white'
+                              : 'hover:bg-white/8 text-white/75 border border-transparent'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: opt.accent }}
+                            />
+                            <span>{opt.label}</span>
+                          </span>
+                          <span className="text-[11px] text-white/45">{opt.zhLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <button
+              id="atmosphere-picker-toggle"
+              type="button"
+              onClick={() => setAtmosphereOpen((prev) => !prev)}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-[18px] bg-[#141820]/68 hover:bg-[#141820]/84 backdrop-blur-2xl border border-white/15 text-white/90 text-[12.5px] font-medium shadow-[0_14px_38px_rgba(0,0,0,0.48)] transition-colors cursor-pointer"
+            >
+              <CloudSun className="w-3.5 h-3.5 text-[#F5A64B]" />
+              <span>{activeAtmosphereOption.label}</span>
+            </button>
+          </div>
+
+          {/* Direct Living / Static View Toggle */}
+          <button
+            id="motion-mode-toggle"
+            type="button"
+            onClick={onToggleAnimated}
+            aria-pressed={isAnimated}
+            title={
+              isAnimated
+                ? 'Viewing Living Motion & 2.5D Parallax · Click for Static Painting'
+                : 'Viewing Static Painting · Click for Living Motion'
+            }
+            className={`inline-flex items-center gap-2 px-3.5 py-2.5 rounded-[18px] backdrop-blur-2xl border text-[12.5px] font-medium shadow-[0_14px_38px_rgba(0,0,0,0.48)] transition-all cursor-pointer ${
+              isAnimated
+                ? 'bg-[#24211D]/82 border-[#F5A64B]/55 text-[#FFE5BE] hover:bg-[#2C2721]/90'
+                : 'bg-[#141820]/68 border-white/15 text-white/75 hover:text-white hover:bg-[#141820]/84'
+            }`}
+          >
+            {isAnimated ? (
+              <Sparkles className="w-3.5 h-3.5 text-[#F5A64B]" />
+            ) : (
+              <ImageIcon className="w-3.5 h-3.5 text-white/70" />
+            )}
+            <span>{isAnimated ? 'Living' : 'Static'}</span>
+          </button>
+
+          {/* Quick Export Button (Static PNG & Animated Loop) */}
+          <button
+            id="canvas-export-desktop"
+            type="button"
+            onClick={onOpenExport}
+            title="Export Static PNG or Animated Video Loop"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[18px] bg-[#141820]/68 hover:bg-[#141820]/84 backdrop-blur-2xl border border-white/15 text-white/88 text-[12.5px] font-medium shadow-[0_14px_38px_rgba(0,0,0,0.48)] transition-colors cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5 text-[#F5A64B]" />
+            <span>Export</span>
+          </button>
+        </div>
+      )}
+
       {/* Desktop Right Floating Patch Panel (PATCHING phase ONLY) */}
       <AnimatePresence>
         {canvasPhase === 'PATCHING' && (
@@ -578,8 +737,8 @@ export function CanvasLiveView({
 
       {/* Mobile Bottom Frosted Glass Dock (EXPLORE phase) */}
       {canvasPhase === 'EXPLORE' && (
-        <div className="md:hidden fixed left-4 right-4 bottom-5 z-20 rounded-[24px] bg-[#141820]/76 backdrop-blur-2xl border border-white/15 shadow-[0_18px_50px_rgba(0,0,0,0.6)] p-4">
-          <div className="flex items-center justify-between gap-2.5 mb-3.5">
+        <div className="md:hidden fixed left-4 right-4 bottom-5 z-20 rounded-[24px] bg-[#141820]/76 backdrop-blur-2xl border border-white/15 shadow-[0_18px_50px_rgba(0,0,0,0.6)] p-3.5">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
             <button
               ref={mobileAudioToggleRef}
               id="soundscape-dock-toggle-mobile"
@@ -588,7 +747,7 @@ export function CanvasLiveView({
                 audioEngine.ensureStarted();
                 onToggleSoundscape();
               }}
-              className="flex items-center gap-3 text-left flex-1 min-w-0"
+              className="flex items-center gap-2.5 text-left flex-1 min-w-0"
             >
               <LiveWaveformBars count={7} active={!isMuted} />
               <div className="text-xs leading-snug min-w-0">
@@ -605,11 +764,57 @@ export function CanvasLiveView({
             </button>
           </div>
 
+          {/* Mobile Quick Controls: Living/Static + Atmosphere + Export */}
+          <div className="flex items-center gap-1.5 mb-2.5 overflow-x-auto pb-0.5">
+            <button
+              id="motion-mode-toggle-mobile"
+              type="button"
+              onClick={onToggleAnimated}
+              aria-pressed={isAnimated}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11.5px] font-medium whitespace-nowrap shrink-0 ${
+                isAnimated
+                  ? 'bg-[#2C261F]/90 border-[#F5A64B]/60 text-[#FFE5BE]'
+                  : 'bg-white/8 border-white/14 text-white/75'
+              }`}
+            >
+              {isAnimated ? (
+                <Sparkles className="w-3 h-3 text-[#F5A64B]" />
+              ) : (
+                <ImageIcon className="w-3 h-3 text-white/70" />
+              )}
+              <span>{isAnimated ? 'Living' : 'Static'}</span>
+            </button>
+
+            <button
+              id="atmosphere-cycle-mobile"
+              type="button"
+              onClick={() => {
+                const idx = ATMOSPHERE_OPTIONS.findIndex((o) => o.id === atmosphere);
+                const next = ATMOSPHERE_OPTIONS[(idx + 1) % ATMOSPHERE_OPTIONS.length];
+                onChangeAtmosphere(next.id);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/8 border border-white/14 text-white/85 text-[11.5px] font-medium whitespace-nowrap shrink-0"
+            >
+              <CloudSun className="w-3 h-3 text-[#F5A64B]" />
+              <span>{activeAtmosphereOption.label}</span>
+            </button>
+
+            <button
+              id="canvas-export-mobile"
+              type="button"
+              onClick={onOpenExport}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/8 border border-white/14 text-white/85 text-[11.5px] font-medium whitespace-nowrap shrink-0 ml-auto"
+            >
+              <Download className="w-3 h-3 text-[#F5A64B]" />
+              <span>Export</span>
+            </button>
+          </div>
+
           <button
             id="take-piece-mobile"
             type="button"
             onClick={handleStartTake}
-            className="w-full py-3 rounded-full bg-white/14 hover:bg-white/22 border border-white/22 text-white text-[14px] font-medium transition-all"
+            className="w-full py-2.5 rounded-full bg-white/14 hover:bg-white/22 border border-white/22 text-white text-[14px] font-medium transition-all"
           >
             Take Piece
           </button>

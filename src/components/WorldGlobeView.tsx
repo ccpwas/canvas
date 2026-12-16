@@ -13,6 +13,7 @@ import {
 } from '@/lib/types';
 import { PeerPresence } from '@/lib/realtimeRoom';
 import { audioEngine } from '@/lib/audioEngine';
+import { earthSphereRenderer } from '@/lib/earthSphereRenderer';
 
 interface WorldGlobeViewProps {
   peers: PeerPresence[];
@@ -24,50 +25,26 @@ interface WorldGlobeViewProps {
 
 type GlobeFilter = 'all' | 'live' | 'recent';
 
-// Simplified stylized continent anchor clusters (lat, lon, spreadLat, spreadLon, count)
-const LAND_CLUSTERS: Array<[number, number, number, number, number]> = [
-  // East & Southeast Asia
-  [32, 114, 16, 22, 58],
-  [36, 138, 6, 5, 16],
-  [14, 106, 10, 10, 22],
-  [22, 82, 14, 14, 34],
-  // Europe
-  [48, 12, 11, 18, 46],
-  [56, -2, 6, 5, 12],
-  [64, -19, 3, 4, 7],
-  // Africa
-  [6, 20, 22, 18, 52],
-  [-18, 25, 14, 10, 24],
-  // North America
-  [44, -100, 16, 26, 62],
-  [24, -102, 8, 8, 16],
-  // South America
-  [-14, -58, 22, 14, 44],
-  // Australia
-  [-25, 134, 10, 15, 26],
-];
-
-function generateLandDots(): Array<{ lat: number; lon: number }> {
-  const dots: Array<{ lat: number; lon: number }> = [];
-  let seed = 424242;
+// Subtle deterministic deep-space starfield for realistic orbital Earth backdrop
+function generateStars(): Array<{ x: number; y: number; r: number; a: number }> {
+  const stars: Array<{ x: number; y: number; r: number; a: number }> = [];
+  let seed = 918273;
   const next = () => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (const [cLat, cLon, sLat, sLon, count] of LAND_CLUSTERS) {
-    for (let i = 0; i < count; i++) {
-      const a = next() * Math.PI * 2;
-      const r = Math.sqrt(next());
-      dots.push({
-        lat: Math.max(-80, Math.min(82, cLat + Math.sin(a) * r * sLat)),
-        lon: cLon + Math.cos(a) * r * sLon,
-      });
-    }
+  for (let i = 0; i < 110; i++) {
+    stars.push({
+      x: next(),
+      y: next(),
+      r: 0.6 + next() * 1.15,
+      a: 0.14 + next() * 0.42,
+    });
   }
-  return dots;
+  return stars;
 }
 
-const LAND_DOTS = generateLandDots();
+const SPACE_STARS = generateStars();
 
 function projectPoint(
   latDeg: number,
@@ -214,91 +191,59 @@ export function WorldGlobeView({
         ? Math.min(width * 0.27, height * 0.36)
         : Math.min(width * 0.38, height * 0.23);
 
-      // Outer atmospheric halo
-      const halo = ctx.createRadialGradient(cx, cy, radius * 0.84, cx, cy, radius * 1.32);
-      halo.addColorStop(0, 'rgba(34, 62, 112, 0.38)');
-      halo.addColorStop(0.5, 'rgba(245, 166, 75, 0.1)');
-      halo.addColorStop(1, 'rgba(17, 21, 28, 0)');
+      // Subtle deep-space starfield backdrop
+      for (const star of SPACE_STARS) {
+        const twinkle = 0.72 + 0.28 * Math.sin(t * 0.9 + star.x * 19.0);
+        ctx.fillStyle = `rgba(225, 236, 255, ${(star.a * twinkle).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(star.x * width, star.y * height, star.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Outer Rayleigh blue atmospheric halo
+      const halo = ctx.createRadialGradient(cx, cy, radius * 0.88, cx, cy, radius * 1.28);
+      halo.addColorStop(0, 'rgba(72, 142, 240, 0.45)');
+      halo.addColorStop(0.45, 'rgba(56, 118, 214, 0.16)');
+      halo.addColorStop(1, 'rgba(12, 16, 24, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius * 1.32, 0, Math.PI * 2);
+      ctx.arc(cx, cy, radius * 1.28, 0, Math.PI * 2);
       ctx.fill();
 
-      // Sphere body gradient
-      const sphereGrad = ctx.createRadialGradient(
-        cx - radius * 0.32,
-        cy - radius * 0.32,
-        radius * 0.12,
-        cx,
-        cy,
-        radius
-      );
-      sphereGrad.addColorStop(0, '#22385E');
-      sphereGrad.addColorStop(0.55, '#14223B');
-      sphereGrad.addColorStop(1, '#0B1220');
-      ctx.fillStyle = sphereGrad;
-      ctx.beginPath();
-      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-      ctx.fill();
+      // Realistic NASA Blue Marble + drifting clouds 3D WebGL Earth sphere
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const earthCanvas = earthSphereRenderer.render({
+        diameterPx: Math.round(radius * 2 * dpr),
+        rotLonRad: rot.lon,
+        rotLatRad: rot.lat,
+        timeSec: t,
+      });
 
-      // Clip interior for graticules & landmass dots
+      if (earthCanvas) {
+        ctx.drawImage(earthCanvas, cx - radius, cy - radius, radius * 2, radius * 2);
+      } else {
+        const sphereGrad = ctx.createRadialGradient(
+          cx - radius * 0.32,
+          cy - radius * 0.32,
+          radius * 0.12,
+          cx,
+          cy,
+          radius
+        );
+        sphereGrad.addColorStop(0, '#224578');
+        sphereGrad.addColorStop(0.55, '#142B4F');
+        sphereGrad.addColorStop(1, '#091324');
+        ctx.fillStyle = sphereGrad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Clip interior for luminous connecting arcs between active cities
       ctx.save();
       ctx.beginPath();
       ctx.arc(cx, cy, radius, 0, Math.PI * 2);
       ctx.clip();
-
-      // Subtle latitude lines
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
-      ctx.lineWidth = 1;
-      for (let lat = -60; lat <= 60; lat += 30) {
-        ctx.beginPath();
-        let started = false;
-        for (let lon = -180; lon <= 180; lon += 6) {
-          const p = projectPoint(lat, lon, rot.lon, rot.lat, radius, cx, cy);
-          if (p.visible) {
-            if (!started) {
-              ctx.moveTo(p.x, p.y);
-              started = true;
-            } else {
-              ctx.lineTo(p.x, p.y);
-            }
-          } else {
-            started = false;
-          }
-        }
-        ctx.stroke();
-      }
-
-      // Subtle longitude lines
-      for (let lon = -180; lon < 180; lon += 30) {
-        ctx.beginPath();
-        let started = false;
-        for (let lat = -84; lat <= 84; lat += 6) {
-          const p = projectPoint(lat, lon, rot.lon, rot.lat, radius, cx, cy);
-          if (p.visible) {
-            if (!started) {
-              ctx.moveTo(p.x, p.y);
-              started = true;
-            } else {
-              ctx.lineTo(p.x, p.y);
-            }
-          } else {
-            started = false;
-          }
-        }
-        ctx.stroke();
-      }
-
-      // Stylized landmass dot matrix
-      for (const dot of LAND_DOTS) {
-        const p = projectPoint(dot.lat, dot.lon, rot.lon, rot.lat, radius, cx, cy);
-        if (!p.visible) continue;
-        const alpha = Math.max(0.12, p.z * 0.55);
-        ctx.fillStyle = `rgba(229, 217, 195, ${alpha})`;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 1.7, 0, Math.PI * 2);
-        ctx.fill();
-      }
 
       // Luminous curved arcs connecting live cities
       const livePins = visiblePins.filter((p) => p.status === 'live');
@@ -320,8 +265,8 @@ export function WorldGlobeView({
             const mx = (a.x + b.x) / 2;
             const my = (a.y + b.y) / 2 - 26;
             ctx.quadraticCurveTo(mx, my, b.x, b.y);
-            ctx.strokeStyle = 'rgba(245, 166, 75, 0.28)';
-            ctx.lineWidth = 1.25;
+            ctx.strokeStyle = 'rgba(245, 166, 75, 0.42)';
+            ctx.lineWidth = 1.4;
             ctx.stroke();
           }
         }

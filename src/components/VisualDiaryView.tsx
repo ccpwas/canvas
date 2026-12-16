@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   HeartHandshake,
+  Image as ImageIcon,
   Lock,
   Pause,
   Sparkles,
@@ -18,7 +19,7 @@ import { audioEngine } from '@/lib/audioEngine';
 import {
   assetPath,
   DiaryMemory,
-  SCENE_META,
+  resolveSceneImagePath,
   TrialState,
 } from '@/lib/types';
 
@@ -28,9 +29,11 @@ interface VisualDiaryViewProps {
   trialState: TrialState;
   trialDay: number;
   privacyShield: boolean;
+  isAnimated: boolean;
   onSelectMemory: (id: string) => void;
   onUpdatePrivateNote: (id: string, note: string) => void;
   onTogglePrivacyShield: () => void;
+  onToggleAnimated: () => void;
   onOpenExport: (memory: DiaryMemory) => void;
   onUnlockDiary: () => void;
   onReturnToCanvas: () => void;
@@ -42,9 +45,11 @@ export function VisualDiaryView({
   trialState,
   trialDay,
   privacyShield,
+  isAnimated,
   onSelectMemory,
   onUpdatePrivateNote,
   onTogglePrivacyShield,
+  onToggleAnimated,
   onOpenExport,
   onUnlockDiary,
   onReturnToCanvas,
@@ -92,8 +97,8 @@ export function VisualDiaryView({
             {(vaultItems.length > 0 ? vaultItems : [null, null, null, null, null, null]).map(
               (mem, idx) => {
                 const imgPath = mem
-                  ? SCENE_META[mem.sceneId]?.imagePath
-                  : '/scenes/hk-harbour-dusk.jpg';
+                  ? resolveSceneImagePath(mem.sceneId, mem.atmosphere)
+                  : '/scenes/hk-yuenlong-lrt.jpg';
                 return (
                   <div
                     key={mem ? mem.id : `placeholder-${idx}`}
@@ -368,6 +373,9 @@ export function VisualDiaryView({
                   mode="diary-card"
                   diarySceneId={activeMemory.sceneId}
                   diarySeed={activeMemory.seed}
+                  isAnimated={isAnimated && !privacyShield}
+                  atmosphere={activeMemory.atmosphere ?? 'natural'}
+                  enableParallax={isAnimated && !privacyShield}
                 />
               </div>
 
@@ -399,6 +407,25 @@ export function VisualDiaryView({
                     <MiniWaveformIcon active={false} />
                   )}
                   <span>{isPlayingMemory ? 'Pause Sound' : 'Play Sound'}</span>
+                </button>
+
+                <button
+                  id="diary-motion-toggle"
+                  type="button"
+                  onClick={onToggleAnimated}
+                  aria-pressed={isAnimated}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 md:px-4 rounded-full backdrop-blur-xl border text-[12px] md:text-[13px] font-medium transition-all cursor-pointer ${
+                    isAnimated
+                      ? 'bg-[#26211B]/82 border-[#F5A64B]/60 text-[#FFE5BE]'
+                      : 'bg-[#141820]/70 hover:bg-[#141820]/88 border-white/20 text-white/85'
+                  }`}
+                >
+                  {isAnimated ? (
+                    <Sparkles className="w-3.5 h-3.5 text-[#F5A64B]" />
+                  ) : (
+                    <ImageIcon className="w-3.5 h-3.5 text-white/75" />
+                  )}
+                  <span>{isAnimated ? 'Living' : 'Static'}</span>
                 </button>
 
                 <button
@@ -465,7 +492,7 @@ export function VisualDiaryView({
               <div className="grid grid-cols-2 gap-3.5 max-h-[340px] overflow-y-auto pr-1">
                 {memories.map((mem) => {
                   const isActive = mem.id === activeMemory.id;
-                  const imgPath = SCENE_META[mem.sceneId]?.imagePath;
+                  const imgPath = resolveSceneImagePath(mem.sceneId, mem.atmosphere);
                   return (
                     <button
                       key={mem.id}

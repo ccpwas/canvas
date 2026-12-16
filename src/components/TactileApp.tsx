@@ -28,6 +28,7 @@ import {
   AppState,
   ARTIST_CREDIT,
   ArtistPresetId,
+  AtmosphereMode,
   CanvasPatch,
   CanvasPhase,
   DiaryMemory,
@@ -57,13 +58,15 @@ export function TactileApp() {
   const [exportModalState, setExportModalState] = useState<{
     open: boolean;
     sceneId: SceneId;
+    atmosphere: AtmosphereMode;
     seed?: number;
     cityTrail: string[];
     artistCredit: string;
     caption?: string;
   }>({
     open: false,
-    sceneId: 'hk-harbour-dusk',
+    sceneId: 'hk-yuenlong-lrt',
+    atmosphere: 'natural',
     cityTrail: ['HK', 'Tokyo', 'London'],
     artistCredit: ARTIST_CREDIT,
   });
@@ -265,7 +268,7 @@ export function TactileApp() {
         dayIndex: prev.trialDay,
         cityTrail: prev.patches.slice(-4).map((p) => p.city),
         privateNote: '',
-        caption: latest?.note || '3AM, still trying to catch my breath',
+        caption: latest?.note || 'Evening Light Rail in Yuen Long, finally exhaling.',
         sceneId,
         title: meta.title,
         location: meta.location,
@@ -276,6 +279,7 @@ export function TactileApp() {
         evolutionStageIndex: prev.patches.length - 1,
         collectedAtPatchCount: prev.patches.length,
         mix: { ...prev.stemMix },
+        atmosphere: prev.atmosphere,
       };
 
       nextPatches = prev.patches;
@@ -302,6 +306,7 @@ export function TactileApp() {
     sceneId: SceneId;
     stem: StemId;
     note: string;
+    atmosphere: AtmosphereMode;
   }) => {
     let updatedPatches: CanvasPatch[] = [];
     let updatedHealing = state.healingPlays + 1;
@@ -345,6 +350,7 @@ export function TactileApp() {
         seed: 500 + prev.patches.length * 73,
         artistCredit: activeArtist.credit,
         mix: boostedMix,
+        atmosphere: payload.atmosphere,
       };
 
       updatedPatches = [...prev.patches, newPatch];
@@ -357,6 +363,7 @@ export function TactileApp() {
         patches: updatedPatches,
         stemMix: boostedMix,
         healingPlays: updatedHealing,
+        atmosphere: payload.atmosphere,
       };
     });
 
@@ -482,7 +489,8 @@ export function TactileApp() {
     );
     setExportModalState({
       open: true,
-      sceneId: latest?.sceneId ?? 'hk-harbour-dusk',
+      sceneId: latest?.sceneId ?? 'hk-yuenlong-lrt',
+      atmosphere: state.atmosphere,
       seed: latest?.seed,
       cityTrail: uniqueCities.length > 0 ? uniqueCities : ['HK', 'Tokyo', 'London'],
       artistCredit: getArtistPreset(state.activeArtistId).credit,
@@ -495,6 +503,7 @@ export function TactileApp() {
     setExportModalState({
       open: true,
       sceneId: memory.sceneId,
+      atmosphere: memory.atmosphere ?? state.atmosphere,
       seed: memory.seed,
       cityTrail: trail.length > 0 ? trail : ['HK', 'Tokyo', 'London'],
       artistCredit: memory.artistCredit,
@@ -502,9 +511,17 @@ export function TactileApp() {
     });
   };
 
+  const handleToggleAnimated = () => {
+    commitState((prev) => ({ ...prev, isAnimated: !prev.isAnimated }));
+  };
+
+  const handleChangeAtmosphere = (atmosphere: AtmosphereMode) => {
+    commitState((prev) => ({ ...prev, atmosphere }));
+  };
+
   const latestPatchNote =
     state.patches[state.patches.length - 1]?.note ||
-    '3AM, still trying to catch my breath';
+    'Evening Light Rail in Yuen Long, finally exhaling.';
 
   return (
     <main className="relative min-h-[100dvh] w-full bg-[#14171B] text-white overflow-x-hidden">
@@ -553,6 +570,8 @@ export function TactileApp() {
               isSoundscapeOpen={isSoundscapeOpen}
               demoMode={demoMode}
               isMuted={state.isMuted}
+              isAnimated={state.isAnimated}
+              atmosphere={state.atmosphere}
               stemMix={state.stemMix}
               healingPlays={state.healingPlays}
               incomingToast={incomingToast}
@@ -560,6 +579,8 @@ export function TactileApp() {
               onToggleSoundscape={() => setIsSoundscapeOpen((prev) => !prev)}
               onCloseSoundscape={() => setIsSoundscapeOpen(false)}
               onToggleMute={handleToggleMute}
+              onToggleAnimated={handleToggleAnimated}
+              onChangeAtmosphere={handleChangeAtmosphere}
               onSelectArtistPreset={handleSelectArtistPreset}
               onChangeMix={(mix) => commitState((prev) => ({ ...prev, stemMix: mix }))}
               onLogHealingInteraction={() =>
@@ -608,6 +629,7 @@ export function TactileApp() {
               trialState={state.trialState}
               trialDay={state.trialDay}
               privacyShield={state.privacyShield}
+              isAnimated={state.isAnimated}
               onSelectMemory={(id) =>
                 commitState((prev) => ({ ...prev, selectedMemoryId: id }))
               }
@@ -625,6 +647,7 @@ export function TactileApp() {
                   privacyShield: !prev.privacyShield,
                 }))
               }
+              onToggleAnimated={handleToggleAnimated}
               onOpenExport={openMemoryExport}
               onUnlockDiary={() =>
                 commitState((prev) => ({ ...prev, trialState: 'unlocked' }))
@@ -639,6 +662,8 @@ export function TactileApp() {
         open={exportModalState.open}
         onClose={() => setExportModalState((prev) => ({ ...prev, open: false }))}
         sceneId={exportModalState.sceneId}
+        atmosphere={exportModalState.atmosphere}
+        defaultAnimated={state.isAnimated}
         seed={exportModalState.seed}
         cityTrail={exportModalState.cityTrail}
         artistCredit={exportModalState.artistCredit}
