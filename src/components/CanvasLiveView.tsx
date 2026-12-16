@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import {
   ChevronUp,
   CloudSun,
-  Download,
   ExternalLink,
   HeartHandshake,
   Image as ImageIcon,
@@ -69,7 +68,6 @@ interface CanvasLiveViewProps {
     note: string;
     atmosphere: AtmosphereMode;
   }) => void;
-  onOpenExport: () => void;
   onOpenDiary: () => void;
 }
 
@@ -97,7 +95,6 @@ export function CanvasLiveView({
   onLogHealingInteraction,
   onTakePiece,
   onGiveBack,
-  onOpenExport,
   onOpenDiary,
 }: CanvasLiveViewProps) {
   const localSwatches = useMemo(() => getLocationSwatches(userCity), [userCity]);
@@ -516,23 +513,13 @@ export function CanvasLiveView({
                 {incomingToast || actionToast?.text}
               </span>
               {actionToast?.showActions && (
-                <>
-                  <button
-                    type="button"
-                    onClick={onOpenExport}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/12 hover:bg-white/20 text-[#F5A64B] font-medium whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    <Download className="w-3 h-3" />
-                    Export
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onOpenDiary}
-                    className="hidden sm:inline-flex px-2.5 py-1 rounded-full bg-white/8 hover:bg-white/16 text-white/85 font-medium whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    Diary
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onClick={onOpenDiary}
+                  className="inline-flex px-2.5 py-1 rounded-full bg-white/12 hover:bg-white/20 text-[#F5A64B] font-medium whitespace-nowrap transition-colors cursor-pointer"
+                >
+                  Open Diary
+                </button>
               )}
               <button
                 type="button"
@@ -717,18 +704,6 @@ export function CanvasLiveView({
             )}
             <span>{isAnimated ? 'Living' : 'Static'}</span>
           </button>
-
-          {/* Quick Export Button (Static PNG & Animated Loop) */}
-          <button
-            id="canvas-export-desktop"
-            type="button"
-            onClick={onOpenExport}
-            title="Export Static PNG or Animated Video Loop"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-[18px] bg-[#141820]/68 hover:bg-[#141820]/84 backdrop-blur-2xl border border-white/15 text-white/88 text-[12.5px] font-medium shadow-[0_14px_38px_rgba(0,0,0,0.48)] transition-colors cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5 text-[#F5A64B]" />
-            <span>Export</span>
-          </button>
         </div>
       )}
 
@@ -777,7 +752,7 @@ export function CanvasLiveView({
             </button>
           </div>
 
-          {/* Mobile Quick Controls: Living/Static + Atmosphere + Export */}
+          {/* Mobile Quick Controls: Living/Static + Atmosphere */}
           <div className="flex items-center gap-1.5 mb-2.5 overflow-x-auto pb-0.5">
             <button
               id="motion-mode-toggle-mobile"
@@ -810,16 +785,6 @@ export function CanvasLiveView({
             >
               <CloudSun className="w-3 h-3 text-[#F5A64B]" />
               <span>{activeAtmosphereOption.label}</span>
-            </button>
-
-            <button
-              id="canvas-export-mobile"
-              type="button"
-              onClick={onOpenExport}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/8 border border-white/14 text-white/85 text-[11.5px] font-medium whitespace-nowrap shrink-0 ml-auto"
-            >
-              <Download className="w-3 h-3 text-[#F5A64B]" />
-              <span>Export</span>
             </button>
           </div>
 

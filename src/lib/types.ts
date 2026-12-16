@@ -130,6 +130,7 @@ export interface DiaryMemory {
   collectedAtPatchCount: number;
   mix: StemMix;
   atmosphere?: AtmosphereMode;
+  artistPresetId?: ArtistPresetId;
 }
 
 export interface WorldCanvasPin {
@@ -212,10 +213,10 @@ export const ARTIST_PRESETS: ArtistPreset[] = [
     artistName: 'Chamber',
     city: 'Hong Kong',
     trackTitle: 'Chamber Sessions',
-    mood: '4 Studio Stems · Exclusive',
+    mood: '5 Studio Stems · Exclusive',
     bpm: 84,
     credit: 'Sound by Chamber — Hong Kong',
-    defaultMix: { rhodes: 0.85, air: 0.78, cello: 0.82, rain: 0.72, guitar: 0 },
+    defaultMix: { rhodes: 0.85, air: 0.78, cello: 0.82, rain: 0.72, guitar: 0.76 },
     celloChords: [['A2', 'E3']],
     rhodesVoicings: [['A3', 'C4', 'E4', 'G4']],
     guitarArp: ['E4'],
@@ -243,6 +244,12 @@ export const ARTIST_PRESETS: ArtistPreset[] = [
         label: 'Minimal Perc',
         subtitle: 'Subtle rhythmic percussion',
         audioPath: '/audio/chamber/stem_minimal_perc.mp3',
+      },
+      {
+        id: 'guitar',
+        label: 'Vox Chops',
+        subtitle: 'Atmospheric vocal chops',
+        audioPath: '/audio/chamber/stem_vox_chops.mp3',
       },
     ],
   },

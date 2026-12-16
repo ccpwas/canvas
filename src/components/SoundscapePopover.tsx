@@ -146,7 +146,7 @@ export function SoundscapePopover({
                       </span>
                       {isExclusiveAudio ? (
                         <span className="text-[9.5px] font-medium px-2 py-0.5 rounded-full bg-[#F5A64B]/20 text-[#FFE2B4] shrink-0">
-                          4 Live Stems
+                          {preset.customStems?.length} Live Stems
                         </span>
                       ) : (
                         <span className="text-[10px] text-white/45 shrink-0">

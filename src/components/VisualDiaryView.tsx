@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Check,
@@ -58,8 +58,23 @@ export function VisualDiaryView({
     memories.find((m) => m.id === selectedMemoryId) ?? memories[0] ?? null;
 
   const [isPlayingMemory, setIsPlayingMemory] = useState<boolean>(false);
+  const isPlayingMemoryRef = useRef<boolean>(false);
   const [paywallModalOpen, setPaywallModalOpen] = useState<boolean>(false);
   const [selectedPlan, setSelectedPlan] = useState<'annual' | 'monthly'>('annual');
+
+  useEffect(() => {
+    isPlayingMemoryRef.current = isPlayingMemory;
+  }, [isPlayingMemory]);
+
+  // Automatically pause diary sound whenever the user leaves the Visual Diary tab
+  useEffect(() => {
+    return () => {
+      if (isPlayingMemoryRef.current) {
+        audioEngine.setMuted(true);
+        isPlayingMemoryRef.current = false;
+      }
+    };
+  }, []);
 
   const handleTogglePlaySound = async () => {
     if (!activeMemory) return;
@@ -69,6 +84,9 @@ export function VisualDiaryView({
       audioEngine.setMuted(true);
       setIsPlayingMemory(false);
     } else {
+      if (activeMemory.artistPresetId) {
+        audioEngine.setArtistPreset(activeMemory.artistPresetId, false);
+      }
       audioEngine.setMuted(false);
       audioEngine.setMix(activeMemory.mix);
       setIsPlayingMemory(true);
@@ -429,13 +447,13 @@ export function VisualDiaryView({
                 </button>
 
                 <button
-                  id="diary-export-keepsake"
+                  id="diary-export-btn"
                   type="button"
                   onClick={() => onOpenExport(activeMemory)}
                   className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/70 hover:bg-[#141820]/88 backdrop-blur-xl border border-white/20 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-white/85" />
-                  <span>Export Keepsake</span>
+                  <span>Export</span>
                 </button>
               </div>
             </div>

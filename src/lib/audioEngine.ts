@@ -29,6 +29,8 @@ class TactileAudioEngine {
   private masterGain: Tone.Gain | null = null;
   private synthBus: Tone.Gain | null = null;
   private customBus: Tone.Gain | null = null;
+  private exportBus: Tone.Gain | null = null;
+  private exportDest: MediaStreamAudioDestinationNode | null = null;
   private masterFilter: Tone.Filter | null = null;
   private masterReverb: Tone.Reverb | null = null;
   private analyser: Tone.Analyser | null = null;
@@ -95,6 +97,31 @@ class TactileAudioEngine {
     }
   }
 
+  public getAudioCaptureStream(): MediaStream | null {
+    return this.exportDest?.stream ?? null;
+  }
+
+  public async prepareExportAudio(
+    presetId: ArtistPresetId,
+    mix: StemMix
+  ): Promise<MediaStream | null> {
+    const ok = await this.ensureStarted();
+    if (!ok) return null;
+    this.activePreset = getArtistPreset(presetId);
+    this.setMix(mix);
+    Tone.getTransport().bpm.rampTo(this.activePreset.bpm, 0.2);
+
+    if (this.activePreset.customStems?.length) {
+      await this.activateCustomStems(this.activePreset);
+    } else {
+      this.customBus?.gain.rampTo(0, 0.15);
+      this.stopAllCustomStems();
+      this.synthBus?.gain.rampTo(1, 0.2);
+    }
+    this.setMix(mix);
+    return this.exportDest?.stream ?? null;
+  }
+
   private async setupGraph(): Promise<void> {
     const transport = Tone.getTransport();
     transport.bpm.value = this.activePreset.bpm;
@@ -103,11 +130,25 @@ class TactileAudioEngine {
     this.masterGain = new Tone.Gain(0).toDestination();
     this.masterGain.connect(this.analyser);
 
+    // Dedicated MediaStream tap for muxing live stem audio into exported animated video
+    this.exportBus = new Tone.Gain(0.9);
+    try {
+      const rawCtx = Tone.getContext().rawContext as AudioContext;
+      if (typeof rawCtx.createMediaStreamDestination === 'function') {
+        this.exportDest = rawCtx.createMediaStreamDestination();
+        this.exportBus.connect(this.exportDest as unknown as Tone.InputNode);
+      }
+    } catch {
+      this.exportDest = null;
+    }
+
     // Clean dedicated bus for real mastered audio stems (e.g., Chamber)
     this.customBus = new Tone.Gain(0).connect(this.masterGain);
+    this.customBus.connect(this.exportBus);
 
     // Synth bus with warm reverb + lowpass
     this.synthBus = new Tone.Gain(1).connect(this.masterGain);
+    this.synthBus.connect(this.exportBus);
 
     this.masterReverb = new Tone.Reverb({
       decay: 5.2,

@@ -1024,9 +1024,12 @@ function drawKeepsakeOverlay(
   ctx.restore();
 }
 
+export type ExportAspectRatio = '9:16' | '3:4';
+
 export async function renderKeepsakeBlob(params: {
   sceneId: SceneId;
   atmosphere?: AtmosphereMode;
+  aspectRatio?: ExportAspectRatio;
   seed?: number;
   cityTrail: string[];
   artistCredit: string;
@@ -1034,10 +1037,11 @@ export async function renderKeepsakeBlob(params: {
   mode: 'wallpaper' | 'story';
 }): Promise<Blob> {
   const atmosphere = params.atmosphere ?? 'natural';
+  const ratio = params.aspectRatio ?? '9:16';
   await loadSceneImageAsync(params.sceneId, atmosphere);
 
   const width = 1080;
-  const height = 1920;
+  const height = ratio === '3:4' ? 1440 : 1920;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -1067,21 +1071,25 @@ export async function renderKeepsakeBlob(params: {
 }
 
 /**
- * Exports a calm, subtle 5-second animated 9:16 video loop (.webm or .mp4)
- * featuring the GLSL living motion, Atmosphere Engine weather, and slow 2.5D breathing parallax.
+ * Exports a calm, subtle 30-second animated video (9:16 or 3:4) with live muxed stem audio,
+ * GLSL living motion, Atmosphere Engine weather, and slow 2.5D breathing parallax.
  */
 export async function renderAnimatedKeepsakeBlob(params: {
   sceneId: SceneId;
   atmosphere?: AtmosphereMode;
+  aspectRatio?: ExportAspectRatio;
   seed?: number;
   cityTrail: string[];
   artistCredit: string;
   caption?: string;
   mode: 'wallpaper' | 'story';
   durationMs?: number;
-  onProgress?: (pct: number) => void;
+  audioStream?: MediaStream | null;
+  signal?: AbortSignal;
+  onProgress?: (pct: number, elapsedSec: number) => void;
 }): Promise<{ blob: Blob; extension: string; mimeType: string }> {
   const atmosphere = params.atmosphere ?? 'natural';
+  const ratio = params.aspectRatio ?? '9:16';
   await loadSceneImageAsync(params.sceneId, atmosphere);
 
   if (typeof MediaRecorder === 'undefined') {
@@ -1089,30 +1097,48 @@ export async function renderAnimatedKeepsakeBlob(params: {
   }
 
   const width = 720;
-  const height = 1280;
-  const durationMs = params.durationMs ?? 5000;
+  const height = ratio === '3:4' ? 960 : 1280;
+  const durationMs = params.durationMs ?? 30000;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-  const candidateTypes = [
-    { mime: 'video/mp4;codecs=avc1', ext: 'mp4' },
-    { mime: 'video/webm;codecs=vp9', ext: 'webm' },
-    { mime: 'video/webm;codecs=vp8', ext: 'webm' },
-    { mime: 'video/webm', ext: 'webm' },
-  ];
+  const videoStream = canvas.captureStream(30);
+  const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+  if (params.audioStream) {
+    params.audioStream.getAudioTracks().forEach((t) => tracks.push(t));
+  }
+  const combinedStream = new MediaStream(tracks);
+
+  const hasAudio = tracks.some((t) => t.kind === 'audio');
+  const candidateTypes = hasAudio
+    ? [
+        { mime: 'video/mp4;codecs=avc1,mp4a.40.2', ext: 'mp4' },
+        { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+        { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+        { mime: 'video/webm', ext: 'webm' },
+      ]
+    : [
+        { mime: 'video/mp4;codecs=avc1', ext: 'mp4' },
+        { mime: 'video/webm;codecs=vp9', ext: 'webm' },
+        { mime: 'video/webm;codecs=vp8', ext: 'webm' },
+        { mime: 'video/webm', ext: 'webm' },
+      ];
   const chosen =
     candidateTypes.find((c) => MediaRecorder.isTypeSupported(c.mime)) ?? {
       mime: '',
       ext: 'webm',
     };
 
-  const stream = canvas.captureStream(30);
   const recorder = chosen.mime
-    ? new MediaRecorder(stream, { mimeType: chosen.mime, videoBitsPerSecond: 4_500_000 })
-    : new MediaRecorder(stream);
+    ? new MediaRecorder(combinedStream, {
+        mimeType: chosen.mime,
+        videoBitsPerSecond: 4_000_000,
+        audioBitsPerSecond: 128_000,
+      })
+    : new MediaRecorder(combinedStream);
 
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (e) => {
@@ -1120,8 +1146,27 @@ export async function renderAnimatedKeepsakeBlob(params: {
   };
 
   return new Promise((resolve, reject) => {
-    recorder.onerror = () => reject(new Error('Failed to record animated keepsake'));
+    let cancelled = false;
+    const onAbort = () => {
+      cancelled = true;
+      if (recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          // ignore
+        }
+      }
+      reject(new Error('Export cancelled'));
+    };
+    params.signal?.addEventListener('abort', onAbort, { once: true });
+
+    recorder.onerror = () => {
+      params.signal?.removeEventListener('abort', onAbort);
+      reject(new Error('Failed to record animated video'));
+    };
     recorder.onstop = () => {
+      params.signal?.removeEventListener('abort', onAbort);
+      if (cancelled) return;
       const mimeType = chosen.mime || 'video/webm';
       resolve({
         blob: new Blob(chunks, { type: mimeType }),
@@ -1130,17 +1175,18 @@ export async function renderAnimatedKeepsakeBlob(params: {
       });
     };
 
-    recorder.start(200);
+    recorder.start(250);
     const startMs = performance.now();
 
     const step = (now: number) => {
+      if (cancelled) return;
       const elapsedMs = now - startMs;
       const progress = Math.min(1, elapsedMs / durationMs);
       const timeSec = elapsedMs / 1000;
-      // Smooth full-cycle breathing 2.5D parallax sweep over the 5s loop
-      const angle = progress * Math.PI * 2;
-      const tiltX = Math.sin(angle) * 0.22;
-      const tiltY = Math.cos(angle) * 0.28;
+      // Gentle slow breathing 2.5D parallax sweep over the 30s video
+      const angle = progress * Math.PI * 2 * 2; // 2 calm full breaths over 30s
+      const tiltX = Math.sin(angle) * 0.2;
+      const tiltY = Math.cos(angle) * 0.25;
 
       renderDiaryArtworkCard(ctx, width, height, params.sceneId, params.seed ?? 417, {
         atmosphere,
@@ -1150,11 +1196,11 @@ export async function renderAnimatedKeepsakeBlob(params: {
         tiltY,
       });
       drawKeepsakeOverlay(ctx, width, height, params);
-      params.onProgress?.(Math.round(progress * 100));
+      params.onProgress?.(Math.round(progress * 100), Math.min(Math.round(timeSec), Math.round(durationMs / 1000)));
 
       if (elapsedMs < durationMs) {
         requestAnimationFrame(step);
-      } else {
+      } else if (recorder.state !== 'inactive') {
         recorder.stop();
       }
     };

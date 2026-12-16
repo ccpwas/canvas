@@ -59,6 +59,8 @@ export function TactileApp() {
     open: boolean;
     sceneId: SceneId;
     atmosphere: AtmosphereMode;
+    artistPresetId: ArtistPresetId;
+    mix: StemMix;
     seed?: number;
     cityTrail: string[];
     artistCredit: string;
@@ -67,6 +69,8 @@ export function TactileApp() {
     open: false,
     sceneId: 'hk-yuenlong-lrt',
     atmosphere: 'natural',
+    artistPresetId: 'chamber',
+    mix: getArtistPreset('chamber').defaultMix,
     cityTrail: ['HK', 'Tokyo', 'London'],
     artistCredit: ARTIST_CREDIT,
   });
@@ -280,6 +284,7 @@ export function TactileApp() {
         collectedAtPatchCount: prev.patches.length,
         mix: { ...prev.stemMix },
         atmosphere: prev.atmosphere,
+        artistPresetId: prev.activeArtistId,
       };
 
       nextPatches = prev.patches;
@@ -482,28 +487,15 @@ export function TactileApp() {
     setTimeout(() => setIncomingToast(null), 3200);
   };
 
-  const openCanvasExport = () => {
-    const latest = state.patches[state.patches.length - 1];
-    const uniqueCities = Array.from(
-      new Set(state.patches.map((p) => p.city).filter((c) => c !== 'Now'))
-    );
-    setExportModalState({
-      open: true,
-      sceneId: latest?.sceneId ?? 'hk-yuenlong-lrt',
-      atmosphere: state.atmosphere,
-      seed: latest?.seed,
-      cityTrail: uniqueCities.length > 0 ? uniqueCities : ['HK', 'Tokyo', 'London'],
-      artistCredit: getArtistPreset(state.activeArtistId).credit,
-      caption: latest?.note,
-    });
-  };
-
   const openMemoryExport = (memory: DiaryMemory) => {
     const trail = memory.cityTrail.filter((c) => c !== 'Now');
+    const resolvedArtist: ArtistPresetId = memory.artistPresetId ?? state.activeArtistId;
     setExportModalState({
       open: true,
       sceneId: memory.sceneId,
       atmosphere: memory.atmosphere ?? state.atmosphere,
+      artistPresetId: resolvedArtist,
+      mix: memory.mix ?? getArtistPreset(resolvedArtist).defaultMix,
       seed: memory.seed,
       cityTrail: trail.length > 0 ? trail : ['HK', 'Tokyo', 'London'],
       artistCredit: memory.artistCredit,
@@ -591,7 +583,6 @@ export function TactileApp() {
               }
               onTakePiece={handleTakePiece}
               onGiveBack={handleGiveBack}
-              onOpenExport={openCanvasExport}
               onOpenDiary={() => handleSelectTab('diary')}
             />
           </motion.div>
@@ -664,6 +655,8 @@ export function TactileApp() {
         sceneId={exportModalState.sceneId}
         atmosphere={exportModalState.atmosphere}
         defaultAnimated={state.isAnimated}
+        artistPresetId={exportModalState.artistPresetId}
+        initialMix={exportModalState.mix}
         seed={exportModalState.seed}
         cityTrail={exportModalState.cityTrail}
         artistCredit={exportModalState.artistCredit}
