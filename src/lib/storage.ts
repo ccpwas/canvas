@@ -9,8 +9,7 @@ import {
   TextureId,
 } from './types';
 
-const STORAGE_KEY = 'tactile_canvas_state_v2';
-const CHANNEL_NAME = 'tactile_canvas_realtime_sync_v2';
+const STORAGE_KEY = 'tactile_canvas_state_v2_real';
 
 export const BLOCKED_WORDS = [
   'kill',
@@ -38,8 +37,8 @@ export function checkNoteModeration(text: string): { ok: boolean; message?: stri
   return { ok: true };
 }
 
-export function createSeededState(): AppState {
-  const patches: CanvasPatch[] = [
+export function createInitialGlobalPatches(): CanvasPatch[] {
+  return [
     {
       id: 'patch-hk-1',
       city: 'HK',
@@ -89,12 +88,39 @@ export function createSeededState(): AppState {
       mix: { cello: 0.78, rhodes: 0.68, air: 0.82 },
     },
   ];
+}
 
-  // Figure 3: Collected Memories 2x2 painted grid (Window, Hokkaido Snow, Lisbon Tram, Tokyo Rainy Alley + 2 archive pieces)
-  const memories: DiaryMemory[] = [
+/**
+ * Real Day-1 Fresh User State:
+ * Starts on Day 1 of 7 with an empty personal Visual Diary so every memory
+ * is genuinely collected by the user in real time.
+ */
+export function createFreshState(): AppState {
+  return {
+    canvasId: 'global-living-canvas-v2',
+    patches: createInitialGlobalPatches(),
+    memories: [],
+    selectedMemoryId: '',
+    healingPlays: 142,
+    firstVisitAt: Date.now(),
+    trialState: 'active',
+    trialDay: 1,
+    privacyShield: false,
+    userCity: 'HK',
+    stemMix: { cello: 0.78, rhodes: 0.68, air: 0.82 },
+    isMuted: false,
+    atmosphereX: 0.65,
+    atmosphereY: 0.52,
+  };
+}
+
+/** Optional pitch-only helper if presenter wants to preview a populated 6-memory archive */
+export function createSamplePitchMemories(): DiaryMemory[] {
+  return [
     {
-      id: 'mem-1',
+      id: 'sample-mem-1',
       dateLabel: 'Oct 12',
+      timeLabel: '3:04 AM',
       dayIndex: 3,
       cityTrail: ['HK', 'Tokyo', 'London', 'Now'],
       privateNote: 'Finally exhaled tonight.',
@@ -106,12 +132,14 @@ export function createSeededState(): AppState {
       stem: 'cello',
       seed: 417,
       artistCredit: ARTIST_CREDIT,
-      evolutionStageIndex: 2,
+      evolutionStageIndex: 3,
+      collectedAtPatchCount: 4,
       mix: { cello: 0.78, rhodes: 0.68, air: 0.82 },
     },
     {
-      id: 'mem-2',
+      id: 'sample-mem-2',
       dateLabel: 'Oct 11',
+      timeLabel: '11:18 PM',
       dayIndex: 2,
       cityTrail: ['HK', 'Tokyo', 'London'],
       privateNote: 'Walked through quiet snow in my head until my pulse slowed.',
@@ -124,11 +152,13 @@ export function createSeededState(): AppState {
       seed: 309,
       artistCredit: ARTIST_CREDIT,
       evolutionStageIndex: 1,
+      collectedAtPatchCount: 2,
       mix: { cello: 0.52, rhodes: 0.86, air: 0.68 },
     },
     {
-      id: 'mem-3',
+      id: 'sample-mem-3',
       dateLabel: 'Oct 10',
+      timeLabel: '8:42 PM',
       dayIndex: 2,
       cityTrail: ['HK', 'Tokyo'],
       privateNote: 'Tea was still warm when I came back to my desk.',
@@ -141,11 +171,13 @@ export function createSeededState(): AppState {
       seed: 204,
       artistCredit: ARTIST_CREDIT,
       evolutionStageIndex: 2,
+      collectedAtPatchCount: 3,
       mix: { cello: 0.62, rhodes: 0.78, air: 0.7 },
     },
     {
-      id: 'mem-4',
+      id: 'sample-mem-4',
       dateLabel: 'Oct 09',
+      timeLabel: '10:15 PM',
       dayIndex: 1,
       cityTrail: ['HK'],
       privateNote: 'Letting go of what I couldn’t finish today.',
@@ -158,11 +190,13 @@ export function createSeededState(): AppState {
       seed: 101,
       artistCredit: ARTIST_CREDIT,
       evolutionStageIndex: 0,
+      collectedAtPatchCount: 1,
       mix: { cello: 0.84, rhodes: 0.48, air: 0.88 },
     },
     {
-      id: 'mem-5',
+      id: 'sample-mem-5',
       dateLabel: 'Oct 08',
+      timeLabel: '9:30 PM',
       dayIndex: 1,
       cityTrail: ['HK', 'Seoul'],
       privateNote: 'A stranger’s note made the room feel less empty.',
@@ -175,11 +209,13 @@ export function createSeededState(): AppState {
       seed: 512,
       artistCredit: ARTIST_CREDIT,
       evolutionStageIndex: 2,
+      collectedAtPatchCount: 3,
       mix: { cello: 0.6, rhodes: 0.8, air: 0.65 },
     },
     {
-      id: 'mem-6',
+      id: 'sample-mem-6',
       dateLabel: 'Oct 07',
+      timeLabel: '11:52 PM',
       dayIndex: 1,
       cityTrail: ['HK', 'Taipei', 'Tokyo'],
       privateNote: 'First night I slept before midnight.',
@@ -192,24 +228,10 @@ export function createSeededState(): AppState {
       seed: 625,
       artistCredit: ARTIST_CREDIT,
       evolutionStageIndex: 3,
+      collectedAtPatchCount: 4,
       mix: { cello: 0.5, rhodes: 0.62, air: 0.88 },
     },
   ];
-
-  return {
-    canvasId: 'global-living-canvas-v2',
-    patches,
-    memories,
-    selectedMemoryId: 'mem-1',
-    healingPlays: 142,
-    trialState: 'active',
-    trialDay: 3,
-    privacyShield: false,
-    stemMix: { cello: 0.78, rhodes: 0.68, air: 0.82 },
-    isMuted: false,
-    atmosphereX: 0.65,
-    atmosphereY: 0.52,
-  };
 }
 
 export const STRANGER_PATCH_PRESETS: Array<{
@@ -249,27 +271,51 @@ export const STRANGER_PATCH_PRESETS: Array<{
   },
 ];
 
+function computeRealTrialDay(firstVisitAt: number): number {
+  const diffDays = Math.floor(Math.max(0, Date.now() - firstVisitAt) / 86400000);
+  return Math.max(1, diffDays + 1);
+}
+
 export const storageRepo = {
   loadState(): AppState {
-    if (typeof window === 'undefined') return createSeededState();
+    if (typeof window === 'undefined') return createFreshState();
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (!raw) {
-        const seeded = createSeededState();
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(seeded));
-        return seeded;
+        const fresh = createFreshState();
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+        return fresh;
       }
       const parsed = JSON.parse(raw) as Partial<AppState>;
-      const fallback = createSeededState();
+      const fallback = createFreshState();
+      const firstVisitAt =
+        typeof parsed.firstVisitAt === 'number' ? parsed.firstVisitAt : fallback.firstVisitAt;
+      const realDay = computeRealTrialDay(firstVisitAt);
+      const memories = Array.isArray(parsed.memories) ? parsed.memories : [];
+      const derivedTrialState =
+        parsed.trialState === 'unlocked'
+          ? 'unlocked'
+          : parsed.trialState === 'vaulted' || realDay > 7
+          ? 'vaulted'
+          : 'active';
+
       return {
         ...fallback,
         ...parsed,
-        patches: parsed.patches && parsed.patches.length > 0 ? parsed.patches : fallback.patches,
-        memories: parsed.memories && parsed.memories.length > 0 ? parsed.memories : fallback.memories,
+        firstVisitAt,
+        trialDay: Math.min(7, realDay),
+        trialState: derivedTrialState,
+        patches:
+          parsed.patches && parsed.patches.length > 0 ? parsed.patches : fallback.patches,
+        memories,
+        selectedMemoryId:
+          parsed.selectedMemoryId && memories.some((m) => m.id === parsed.selectedMemoryId)
+            ? parsed.selectedMemoryId
+            : memories[0]?.id ?? '',
         stemMix: parsed.stemMix ?? fallback.stemMix,
       };
     } catch {
-      return createSeededState();
+      return createFreshState();
     }
   },
 
@@ -278,54 +324,13 @@ export const storageRepo = {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // Ignore storage quota errors
+      // ignore
     }
   },
 
-  resetState(): AppState {
-    const fresh = createSeededState();
+  resetFreshState(): AppState {
+    const fresh = createFreshState();
     this.saveState(fresh);
     return fresh;
   },
 };
-
-export interface SyncMessage {
-  type: 'STATE_SYNC' | 'PATCH_ADDED';
-  senderId: string;
-  state: AppState;
-  patchCity?: string;
-}
-
-export function createSyncChannel(
-  senderId: string,
-  onMessage: (msg: SyncMessage) => void
-): { broadcast: (state: AppState, patchCity?: string) => void; close: () => void } {
-  if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') {
-    return {
-      broadcast: () => {},
-      close: () => {},
-    };
-  }
-
-  const channel = new BroadcastChannel(CHANNEL_NAME);
-  channel.onmessage = (event: MessageEvent<SyncMessage>) => {
-    const data = event.data;
-    if (!data || data.senderId === senderId) return;
-    onMessage(data);
-  };
-
-  return {
-    broadcast: (state: AppState, patchCity?: string) => {
-      const payload: SyncMessage = {
-        type: patchCity ? 'PATCH_ADDED' : 'STATE_SYNC',
-        senderId,
-        state,
-        patchCity,
-      };
-      channel.postMessage(payload);
-    },
-    close: () => {
-      channel.close();
-    },
-  };
-}

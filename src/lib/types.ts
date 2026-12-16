@@ -1,4 +1,4 @@
-// Core V2 Application State Schema
+// Core V2.1 Application State Schema
 
 export type ActiveTab = 'canvas' | 'diary';
 export type CanvasPhase = 'EXPLORE' | 'TEARING' | 'PATCHING';
@@ -24,20 +24,6 @@ export interface StemMix {
   air: number; // 0..1
 }
 
-export interface CanvasPiece {
-  id: string;
-  sceneId: SceneId;
-  title: string;
-  location: string; // e.g., "Tokyo", "Lisbon", "Hokkaido", "Mediterranean"
-  weatherTime: string; // e.g., "Rainy Night", "Snowy Dawn", "Golden Sunset"
-  kind: 'painted_scene' | 'torn_paper_bridge';
-  imageUrl?: string;
-  caption?: string;
-  artistCredit: string;
-  defaultStems: StemMix;
-  isFeatured?: boolean;
-}
-
 export interface CanvasPatch {
   id: string;
   city: string;
@@ -51,16 +37,10 @@ export interface CanvasPatch {
   mix: StemMix;
 }
 
-export interface EvolutionSnapshot {
-  milestone: 'HK' | 'Tokyo' | 'London' | 'Now';
-  timestamp: string;
-  canvasSnapshotId: string;
-  stemProfile: StemMix;
-}
-
 export interface DiaryMemory {
   id: string;
-  dateLabel: string; // e.g., "Oct 12"
+  dateLabel: string; // e.g., "Dec 16"
+  timeLabel?: string; // e.g., "9:54 PM"
   dayIndex: number; // 1..7
   cityTrail: string[];
   privateNote: string;
@@ -73,6 +53,7 @@ export interface DiaryMemory {
   seed: number;
   artistCredit: string;
   evolutionStageIndex: number;
+  collectedAtPatchCount: number; // How many patches existed on the global canvas when user took this piece
   mix: StemMix;
 }
 
@@ -82,9 +63,11 @@ export interface AppState {
   memories: DiaryMemory[];
   selectedMemoryId: string;
   healingPlays: number;
+  firstVisitAt: number; // Real timestamp for genuine Day 1 -> Day 7 -> Day 8+ lifecycle
   trialState: TrialState;
   trialDay: number;
   privacyShield: boolean;
+  userCity: string; // User's chosen city label for live multi-device sync
   stemMix: StemMix;
   isMuted: boolean;
   atmosphereX: number;
@@ -116,6 +99,8 @@ export function assetPath(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
   return `${BASE_PATH}${normalized}`;
 }
+
+export const CITY_PRESETS = ['HK', 'Tokyo', 'Seoul', 'London', 'Lisbon', 'Taipei', 'NYC'];
 
 export const SCENE_META: Record<
   SceneId,
@@ -193,7 +178,6 @@ export const SCENE_META: Record<
   },
 };
 
-// Figure 2: 4 circular swatches mixing 3 painted global scenes + 1 V2 amber watercolor paper texture
 export const PATCH_SWATCHES: PatchSwatchOption[] = [
   {
     id: 'mediterranean-terrace',

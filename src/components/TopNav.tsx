@@ -2,28 +2,43 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import QRCode from 'qrcode';
 import {
+  Check,
+  ChevronDown,
   Compass,
+  Copy,
   Globe,
   Lock,
+  QrCode,
   RotateCcw,
   Sparkles,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { ActiveTab, TrialState } from '@/lib/types';
+import { ActiveTab, CITY_PRESETS, TrialState } from '@/lib/types';
+import { buildRoomShareUrl, PeerPresence, SyncStatus } from '@/lib/realtimeRoom';
 
 interface TopNavProps {
   activeTab: ActiveTab;
   onSelectTab: (tab: ActiveTab) => void;
+  roomId: string;
+  syncStatus: SyncStatus;
+  peers: PeerPresence[];
+  userCity: string;
+  memoryCount: number;
   trialState: TrialState;
   isMuted: boolean;
   demoMode: boolean;
+  onChangeUserCity: (city: string) => void;
+  onJoinRoom: (roomCode: string) => void;
   onToggleDemoMode: () => void;
   onToggleTrialState: () => void;
+  onLoadSampleDiary: () => void;
   onSimulateStrangerPatch: () => void;
   onToggleMute: () => void;
-  onResetDemo: () => void;
+  onResetFresh: () => void;
 }
 
 const TABS: Array<{ id: ActiveTab; label: string }> = [
@@ -34,33 +49,81 @@ const TABS: Array<{ id: ActiveTab; label: string }> = [
 export function TopNav({
   activeTab,
   onSelectTab,
+  roomId,
+  syncStatus,
+  peers,
+  userCity,
+  memoryCount,
   trialState,
   isMuted,
   demoMode,
+  onChangeUserCity,
+  onJoinRoom,
   onToggleDemoMode,
   onToggleTrialState,
+  onLoadSampleDiary,
   onSimulateStrangerPatch,
   onToggleMute,
-  onResetDemo,
+  onResetFresh,
 }: TopNavProps) {
-  const [demoOpen, setDemoOpen] = useState(false);
+  const [panelOpen, setPanelOpen] = useState(false);
+  const [pitchToolsOpen, setPitchToolsOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [copied, setCopied] = useState(false);
+  const [joinInput, setJoinInput] = useState('');
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!demoOpen) return;
+    if (!panelOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
-        setDemoOpen(false);
+        setPanelOpen(false);
       }
     };
     window.addEventListener('mousedown', handleClickOutside);
     return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [demoOpen]);
+  }, [panelOpen]);
+
+  useEffect(() => {
+    if (!panelOpen || !roomId) return;
+    const shareUrl = buildRoomShareUrl(roomId);
+    if (!shareUrl) return;
+    QRCode.toDataURL(shareUrl, {
+      width: 180,
+      margin: 1,
+      color: { dark: '#14171B', light: '#FAF6EE' },
+    })
+      .then(setQrDataUrl)
+      .catch(() => setQrDataUrl(''));
+  }, [panelOpen, roomId]);
+
+  const handleCopyLink = async () => {
+    const shareUrl = buildRoomShareUrl(roomId);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleJoinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = joinInput.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    if (cleaned.length >= 3) {
+      onJoinRoom(cleaned);
+      setJoinInput('');
+    }
+  };
+
+  const onlineCount = Math.max(1, peers.length);
+  const otherCities = Array.from(new Set(peers.map((p) => p.city)));
 
   return (
     <header className="fixed top-0 left-0 right-0 z-40 pointer-events-none px-3.5 pt-3.5 md:px-7 md:pt-5">
       <div className="relative flex items-center justify-between md:justify-center gap-2 max-w-[1600px] mx-auto">
-        {/* Center floating frosted dark liquid-glass pill — 2 TABS ONLY (Figure 1 & Figure 3) */}
+        {/* Center floating frosted dark liquid-glass pill — 2 TABS ONLY */}
         <nav
           aria-label="Primary Navigation"
           className="pointer-events-auto inline-flex items-center gap-1 p-1 md:p-1.5 rounded-full bg-[#141820]/66 backdrop-blur-2xl border border-white/15 shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
@@ -83,173 +146,288 @@ export function TopNav({
                   <span className="w-2 h-2 rounded-full bg-[#F5A64B] shadow-[0_0_10px_#F5A64B] shrink-0" />
                 )}
                 <span>{tab.label}</span>
+                {tab.id === 'diary' && memoryCount > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/12 text-white/80 tabular-nums">
+                    {memoryCount}
+                  </span>
+                )}
               </button>
             );
           })}
         </nav>
 
-        {/* Top-right discreet Demo pill + V2 Guided Demo Controls popover */}
+        {/* Top-right Live Sync & QR Presence Pill */}
         <div
           ref={popoverRef}
           className="pointer-events-auto relative md:absolute md:right-0 md:top-1/2 md:-translate-y-1/2 shrink-0"
         >
           <button
-            id="demo-controls-trigger"
+            id="live-sync-trigger"
             type="button"
-            onClick={() => setDemoOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 md:px-4 md:py-2 rounded-full text-[12px] md:text-[13px] font-medium whitespace-nowrap backdrop-blur-2xl border transition-all cursor-pointer ${
-              demoOpen || demoMode
-                ? 'bg-[#141820]/84 border-[#F5A64B]/65 text-white shadow-[0_0_20px_rgba(245,166,75,0.26)]'
-                : 'bg-[#141820]/58 border-white/15 text-white/85 hover:text-white hover:border-white/30'
+            onClick={() => setPanelOpen((prev) => !prev)}
+            className={`inline-flex items-center gap-2 px-3 py-1.5 md:px-4 md:py-2 rounded-full text-[11.5px] md:text-[13px] font-medium whitespace-nowrap backdrop-blur-2xl border transition-all cursor-pointer ${
+              panelOpen || onlineCount > 1
+                ? 'bg-[#141820]/84 border-[#F5A64B]/60 text-white shadow-[0_0_20px_rgba(245,166,75,0.24)]'
+                : 'bg-[#141820]/58 border-white/15 text-white/88 hover:text-white hover:border-white/30'
             }`}
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                demoMode || trialState === 'vaulted' || demoOpen
-                  ? 'bg-[#F5A64B] shadow-[0_0_8px_#F5A64B]'
-                  : 'bg-white/55'
+              className={`w-2 h-2 rounded-full shrink-0 ${
+                syncStatus === 'connected'
+                  ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)]'
+                  : syncStatus === 'connecting'
+                  ? 'bg-[#F5A64B] animate-pulse'
+                  : 'bg-white/50'
               }`}
             />
-            <span>{demoMode ? 'Demo · Guided' : 'Demo'}</span>
+            <span className="hidden sm:inline">
+              {onlineCount > 1 ? `${onlineCount} Live · Sync` : 'Sync Device'}
+            </span>
+            <span className="sm:hidden">{onlineCount > 1 ? `${onlineCount} Live` : 'Sync'}</span>
           </button>
 
           <AnimatePresence>
-            {demoOpen && (
+            {panelOpen && (
               <motion.div
+                id="live-sync-popover"
                 initial={{ opacity: 0, y: -8, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -8, scale: 0.97 }}
                 transition={{ duration: 0.18 }}
-                className="absolute right-0 mt-2.5 w-[296px] rounded-[22px] bg-[#141820]/94 backdrop-blur-2xl border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.68)] p-4 text-left"
+                className="absolute right-0 mt-2.5 w-[316px] max-h-[82vh] overflow-y-auto rounded-[24px] bg-[#141820]/96 backdrop-blur-2xl border border-white/15 shadow-[0_24px_65px_rgba(0,0,0,0.72)] p-4 text-left"
               >
+                {/* Section 1: Real Multi-Device Live Sync & QR */}
                 <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-white/10">
                   <div className="flex items-center gap-2">
-                    <Sparkles className="w-3.5 h-3.5 text-[#F5A64B]" />
-                    <span className="text-[13px] font-semibold text-white tracking-tight">
-                      Pitch Demo Controls
+                    <QrCode className="w-4 h-4 text-[#F5A64B]" />
+                    <span className="text-[13.5px] font-semibold text-white tracking-tight">
+                      Live Canvas Room
                     </span>
                   </div>
-                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/8 text-white/60">
-                    V2
+                  <span
+                    className={`text-[10.5px] px-2 py-0.5 rounded-full border ${
+                      syncStatus === 'connected'
+                        ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                        : 'bg-white/8 border-white/12 text-white/60'
+                    }`}
+                  >
+                    {syncStatus === 'connected' ? 'Cloud Live' : 'Local Sync'}
                   </span>
                 </div>
 
-                <div className="space-y-2">
-                  {/* Guided V2 3-Step Take -> Void -> Patch Walkthrough */}
-                  <button
-                    id="demo-toggle-guided"
-                    type="button"
-                    onClick={() => {
-                      onToggleDemoMode();
-                      onSelectTab('canvas');
-                      setDemoOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                      demoMode
-                        ? 'bg-[#F5A64B]/16 border-[#F5A64B]/55'
-                        : 'bg-white/6 hover:bg-white/12 border-white/10'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Compass className="w-4 h-4 text-[#F5A64B] shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium text-white truncate">
-                          {demoMode ? 'Exit Guided Demo' : 'Start Guided Demo'}
-                        </div>
-                        <div className="text-[11px] text-white/55 truncate">
-                          Step-by-step Take → Void → Patch prompts
-                        </div>
-                      </div>
-                    </div>
-                  </button>
+                {/* Online Presence Bar */}
+                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-white/5 border border-white/10 mb-3 text-xs">
+                  <div className="flex items-center gap-2 text-white/85">
+                    <Users className="w-3.5 h-3.5 text-[#F5A64B]" />
+                    <span>
+                      {onlineCount === 1
+                        ? '1 person here · Scan QR to join'
+                        : `${onlineCount} people quietly here`}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-white/55 truncate max-w-[90px]">
+                    {otherCities.join(', ')}
+                  </span>
+                </div>
 
-                  <button
-                    id="demo-toggle-trial"
-                    type="button"
-                    onClick={() => {
-                      onToggleTrialState();
-                      onSelectTab('diary');
-                      setDemoOpen(false);
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-left transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <Lock className="w-4 h-4 text-[#F5A64B] shrink-0" />
-                      <div className="min-w-0">
-                        <div className="text-[12.5px] font-medium text-white truncate">
-                          Toggle Trial State
-                        </div>
-                        <div className="text-[11px] text-white/55 truncate">
-                          {trialState === 'vaulted'
-                            ? 'Currently: Day 8+ Safely Archived'
-                            : trialState === 'unlocked'
-                            ? 'Currently: Pro Unlocked'
-                            : 'Currently: Day 3 of 7 Trial'}
-                        </div>
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    id="demo-simulate-patch"
-                    type="button"
-                    onClick={() => {
-                      onSimulateStrangerPatch();
-                      setDemoOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-left transition-colors cursor-pointer"
-                  >
-                    <Globe className="w-4 h-4 text-[#F5A64B] shrink-0" />
-                    <div>
-                      <div className="text-[12.5px] font-medium text-white">
-                        Simulate Global Stranger Patch
-                      </div>
-                      <div className="text-[11px] text-white/55">
-                        Inject live city painting + sound shift
-                      </div>
-                    </div>
-                  </button>
-
-                  <button
-                    id="demo-toggle-mute"
-                    type="button"
-                    onClick={onToggleMute}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/6 hover:bg-white/12 border border-white/10 text-left transition-colors cursor-pointer"
-                  >
-                    {isMuted ? (
-                      <VolumeX className="w-4 h-4 text-white/70 shrink-0" />
+                {/* QR Code + Room Code */}
+                <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 border border-white/10 mb-3">
+                  <div className="w-[96px] h-[96px] rounded-xl overflow-hidden bg-[#FAF6EE] p-1.5 shrink-0 flex items-center justify-center">
+                    {qrDataUrl ? (
+                      <img
+                        src={qrDataUrl}
+                        alt={`Join room ${roomId}`}
+                        className="w-full h-full object-contain"
+                      />
                     ) : (
-                      <Volume2 className="w-4 h-4 text-[#F5A64B] shrink-0" />
+                      <QrCode className="w-8 h-8 text-neutral-800" />
                     )}
-                    <div>
-                      <div className="text-[12.5px] font-medium text-white">
-                        {isMuted ? 'Unmute Soundscape' : 'Mute Soundscape'}
-                      </div>
-                      <div className="text-[11px] text-white/55">
-                        80 BPM Tone.js ambient engine
-                      </div>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[11px] text-white/55">Scan with phone camera</div>
+                    <div className="text-[16px] font-semibold tracking-wider text-[#F5A64B] font-mono mt-0.5">
+                      {roomId}
                     </div>
+                    <button
+                      id="copy-room-link-btn"
+                      type="button"
+                      onClick={handleCopyLink}
+                      className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 text-[11.5px] font-medium text-white transition-colors cursor-pointer"
+                    >
+                      {copied ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-400" />
+                          <span>Link Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3 text-white/75" />
+                          <span>Copy Room Link</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* City Selector for this device */}
+                <div className="mb-3">
+                  <div className="text-[11px] text-white/55 mb-1.5">
+                    Your city tag on this device
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CITY_PRESETS.map((city) => (
+                      <button
+                        key={city}
+                        type="button"
+                        onClick={() => onChangeUserCity(city)}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-all cursor-pointer ${
+                          userCity === city
+                            ? 'bg-[#F5A64B]/22 border border-[#F5A64B]/70 text-[#FFE2B4]'
+                            : 'bg-white/6 border border-white/10 text-white/65 hover:text-white'
+                        }`}
+                      >
+                        {city}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Join another room code */}
+                <form onSubmit={handleJoinSubmit} className="flex items-center gap-2 mb-3">
+                  <input
+                    type="text"
+                    value={joinInput}
+                    onChange={(e) => setJoinInput(e.target.value)}
+                    placeholder="Join room code..."
+                    maxLength={12}
+                    className="flex-1 rounded-xl bg-white/6 border border-white/12 focus:border-[#F5A64B]/60 focus:outline-none px-3 py-1.5 text-xs text-white placeholder:text-white/40 uppercase font-mono"
+                  />
+                  <button
+                    type="submit"
+                    className="px-3 py-1.5 rounded-xl bg-white/12 hover:bg-white/20 text-xs font-medium text-white cursor-pointer"
+                  >
+                    Join
+                  </button>
+                </form>
+
+                {/* Collapsible Pitch / Simulation Controls (Discreet, collapsed by default) */}
+                <div className="pt-2.5 border-t border-white/10">
+                  <button
+                    id="pitch-tools-accordion"
+                    type="button"
+                    onClick={() => setPitchToolsOpen((prev) => !prev)}
+                    className="w-full flex items-center justify-between py-1 text-[11.5px] font-medium text-white/60 hover:text-white/90 transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#F5A64B]" />
+                      Pitch &amp; Simulation Tools
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 transition-transform ${
+                        pitchToolsOpen ? 'rotate-180' : ''
+                      }`}
+                    />
                   </button>
 
-                  <button
-                    id="demo-reset-state"
-                    type="button"
-                    onClick={() => {
-                      onResetDemo();
-                      setDemoOpen(false);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white/4 hover:bg-white/10 border border-white/8 text-left transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4 text-white/65 shrink-0" />
-                    <div>
-                      <div className="text-[12.5px] font-medium text-white/85">
-                        Reset Demo State
-                      </div>
-                      <div className="text-[11px] text-white/45">
-                        Restore seeded canvas &amp; 6 memories
-                      </div>
+                  {pitchToolsOpen && (
+                    <div className="mt-2 space-y-1.5">
+                      <button
+                        id="demo-simulate-patch"
+                        type="button"
+                        onClick={() => {
+                          onSimulateStrangerPatch();
+                          setPanelOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/8 text-left transition-colors cursor-pointer"
+                      >
+                        <Globe className="w-3.5 h-3.5 text-[#F5A64B] shrink-0" />
+                        <span className="text-[12px] text-white/90">
+                          Simulate Incoming Stranger Patch
+                        </span>
+                      </button>
+
+                      <button
+                        id="demo-toggle-guided"
+                        type="button"
+                        onClick={() => {
+                          onToggleDemoMode();
+                          onSelectTab('canvas');
+                          setPanelOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/8 text-left transition-colors cursor-pointer"
+                      >
+                        <Compass className="w-3.5 h-3.5 text-[#F5A64B] shrink-0" />
+                        <span className="text-[12px] text-white/90">
+                          {demoMode ? 'Disable Guided Prompts' : 'Enable Guided Prompts'}
+                        </span>
+                      </button>
+
+                      <button
+                        id="demo-load-sample-diary"
+                        type="button"
+                        onClick={() => {
+                          onLoadSampleDiary();
+                          onSelectTab('diary');
+                          setPanelOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/8 text-left transition-colors cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[#F5A64B] shrink-0" />
+                        <span className="text-[12px] text-white/90">
+                          Load Sample 6-Memory Diary
+                        </span>
+                      </button>
+
+                      <button
+                        id="demo-toggle-trial"
+                        type="button"
+                        onClick={() => {
+                          onToggleTrialState();
+                          onSelectTab('diary');
+                          setPanelOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/8 text-left transition-colors cursor-pointer"
+                      >
+                        <Lock className="w-3.5 h-3.5 text-[#F5A64B] shrink-0" />
+                        <span className="text-[12px] text-white/90">
+                          {trialState === 'vaulted'
+                            ? 'Return to Active Trial'
+                            : 'Preview Day 8+ Archived Vault'}
+                        </span>
+                      </button>
+
+                      <button
+                        id="demo-toggle-mute"
+                        type="button"
+                        onClick={onToggleMute}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/8 text-left transition-colors cursor-pointer"
+                      >
+                        {isMuted ? (
+                          <VolumeX className="w-3.5 h-3.5 text-white/65 shrink-0" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5 text-[#F5A64B] shrink-0" />
+                        )}
+                        <span className="text-[12px] text-white/90">
+                          {isMuted ? 'Unmute Soundscape' : 'Mute Soundscape'}
+                        </span>
+                      </button>
+
+                      <button
+                        id="demo-reset-fresh"
+                        type="button"
+                        onClick={() => {
+                          onResetFresh();
+                          setPanelOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white/4 hover:bg-white/10 border border-white/8 text-left transition-colors cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5 text-white/65 shrink-0" />
+                        <span className="text-[12px] text-white/80">
+                          Reset to Fresh Day 1 (Empty Diary)
+                        </span>
+                      </button>
                     </div>
-                  </button>
+                  )}
                 </div>
               </motion.div>
             )}

@@ -8,11 +8,18 @@ import { VisualDiaryView } from './VisualDiaryView';
 import { ExportKeepsakeModal } from './ExportKeepsakeModal';
 import { audioEngine } from '@/lib/audioEngine';
 import {
-  createSeededState,
-  createSyncChannel,
+  createFreshState,
+  createSamplePitchMemories,
   storageRepo,
   STRANGER_PATCH_PRESETS,
 } from '@/lib/storage';
+import {
+  connectRealtimeRoom,
+  getOrCreateRoomId,
+  PeerPresence,
+  RealtimeRoomHandle,
+  SyncStatus,
+} from '@/lib/realtimeRoom';
 import {
   ActiveTab,
   AppState,
@@ -28,7 +35,7 @@ import {
 } from '@/lib/types';
 
 export function TactileApp() {
-  const [state, setState] = useState<AppState>(() => createSeededState());
+  const [state, setState] = useState<AppState>(() => createFreshState());
   const [hydrated, setHydrated] = useState(false);
 
   // Core V2 AppUIState
@@ -37,6 +44,11 @@ export function TactileApp() {
   const [isSoundscapeOpen, setIsSoundscapeOpen] = useState<boolean>(false);
   const [diaryViewMode, setDiaryViewMode] = useState<DiaryViewMode>('PERSONAL');
   const [demoMode, setDemoMode] = useState<boolean>(false);
+
+  // Live Multi-Device Sync State
+  const [roomId, setRoomId] = useState<string>('');
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('connecting');
+  const [peers, setPeers] = useState<PeerPresence[]>([]);
 
   const [incomingToast, setIncomingToast] = useState<string | null>(null);
   const [exportModalState, setExportModalState] = useState<{
@@ -53,38 +65,82 @@ export function TactileApp() {
     artistCredit: ARTIST_CREDIT,
   });
 
-  const senderIdRef = useRef<string>('tab-init');
-  const syncRef = useRef<ReturnType<typeof createSyncChannel> | null>(null);
+  const clientIdRef = useRef<string>('client-init');
+  const roomHandleRef = useRef<RealtimeRoomHandle | null>(null);
   const strangerCursorRef = useRef<number>(0);
 
+  // Hydrate real local state and initialize room code
   useEffect(() => {
-    senderIdRef.current = `tab-${Math.random().toString(36).slice(2, 10)}`;
+    clientIdRef.current = `u_${Math.random().toString(36).slice(2, 10)}`;
     const loaded = storageRepo.loadState();
     setState(loaded);
+    const initialRoom = getOrCreateRoomId();
+    setRoomId(initialRoom);
     setHydrated(true);
-
-    const channel = createSyncChannel(senderIdRef.current, (msg) => {
-      setState(msg.state);
-      audioEngine.setMix(msg.state.stemMix);
-      if (msg.type === 'PATCH_ADDED') {
-        const cityLabel = msg.patchCity || 'another city';
-        setIncomingToast(`Live canvas evolved from ${cityLabel}`);
-        setTimeout(() => setIncomingToast(null), 4200);
-      }
-    });
-    syncRef.current = channel;
-
-    return () => {
-      channel.close();
-      syncRef.current = null;
-    };
   }, []);
 
-  const commitState = (updater: (prev: AppState) => AppState, patchCity?: string) => {
+  // Connect cross-device MQTT + BroadcastChannel room whenever roomId changes
+  useEffect(() => {
+    if (!hydrated || !roomId) return;
+
+    const handle = connectRealtimeRoom({
+      roomId,
+      clientId: clientIdRef.current,
+      initialCity: state.userCity,
+      onStatus: setSyncStatus,
+      onPeersChange: setPeers,
+      onSharedCanvas: (payload) => {
+        setState((prev) => {
+          // Only adopt incoming patches if they represent a newer/longer canvas state
+          const mergedPatches =
+            payload.patches.length >= prev.patches.length
+              ? payload.patches
+              : prev.patches;
+          const next: AppState = {
+            ...prev,
+            patches: mergedPatches,
+            healingPlays: Math.max(prev.healingPlays, payload.healingPlays),
+            stemMix: payload.latestMix ?? prev.stemMix,
+          };
+          storageRepo.saveState(next);
+          return next;
+        });
+
+        if (payload.latestMix) {
+          audioEngine.setMix(payload.latestMix);
+        }
+
+        if (payload.event === 'PATCH_ADDED') {
+          const msg = payload.notePreview
+            ? `Someone in ${payload.senderCity} patched the canvas — "${payload.notePreview}"`
+            : `Someone in ${payload.senderCity} just patched the canvas`;
+          setIncomingToast(msg);
+          setTimeout(() => setIncomingToast(null), 5000);
+        } else if (payload.event === 'PIECE_TAKEN') {
+          setIncomingToast(`Someone in ${payload.senderCity} just collected a piece`);
+          setTimeout(() => setIncomingToast(null), 3500);
+        }
+      },
+    });
+
+    roomHandleRef.current = handle;
+    return () => {
+      handle.close();
+      roomHandleRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, roomId]);
+
+  // Broadcast live presence whenever city or phase changes
+  useEffect(() => {
+    if (!hydrated) return;
+    roomHandleRef.current?.publishPresence(state.userCity, canvasPhase);
+  }, [hydrated, state.userCity, canvasPhase]);
+
+  const commitState = (updater: (prev: AppState) => AppState) => {
     setState((prev) => {
       const next = updater(prev);
       storageRepo.saveState(next);
-      syncRef.current?.broadcast(next, patchCity);
       return next;
     });
   };
@@ -97,21 +153,46 @@ export function TactileApp() {
     }
   };
 
+  const handleJoinRoom = (code: string) => {
+    setRoomId(code);
+    try {
+      window.localStorage.setItem('evolving_canvas_room_id_v2', code);
+      const url = new URL(window.location.href);
+      url.searchParams.set('room', code);
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore
+    }
+    setIncomingToast(`Joined live room ${code}`);
+    setTimeout(() => setIncomingToast(null), 3000);
+  };
+
   const handleTakePiece = () => {
+    let nextPatches: CanvasPatch[] = [];
+    let nextHealing = state.healingPlays + 1;
+    let senderCity = state.userCity;
+
     commitState((prev) => {
       const latest = prev.patches[prev.patches.length - 1];
       const sceneId: SceneId = latest?.sceneId ?? 'window-sea';
       const meta = SCENE_META[sceneId];
-      const nowDate = new Date().toLocaleDateString('en-US', {
+      const now = new Date();
+      const dateLabel = now.toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
       });
+      const timeLabel = now.toLocaleTimeString('en-US', {
+        hour: 'numeric',
+        minute: '2-digit',
+      });
+
       const newMemory: DiaryMemory = {
         id: `mem-${Date.now()}`,
-        dateLabel: nowDate,
+        dateLabel,
+        timeLabel,
         dayIndex: prev.trialDay,
         cityTrail: prev.patches.slice(-4).map((p) => p.city),
-        privateNote: 'Saved this quiet moment to revisit later.',
+        privateNote: '', // Real empty private reflection for the user to write!
         caption: latest?.note || '3AM, still trying to catch my breath',
         sceneId,
         title: meta.title,
@@ -121,15 +202,27 @@ export function TactileApp() {
         seed: (latest?.seed ?? 417) + Math.floor(Math.random() * 120),
         artistCredit: ARTIST_CREDIT,
         evolutionStageIndex: prev.patches.length - 1,
+        collectedAtPatchCount: prev.patches.length,
         mix: { ...prev.stemMix },
       };
+
+      nextPatches = prev.patches;
+      nextHealing = prev.healingPlays + 1;
+      senderCity = prev.userCity;
 
       return {
         ...prev,
         memories: [newMemory, ...prev.memories],
         selectedMemoryId: newMemory.id,
-        healingPlays: prev.healingPlays + 1,
+        healingPlays: nextHealing,
       };
+    });
+
+    roomHandleRef.current?.publishCanvas({
+      senderCity,
+      event: 'PIECE_TAKEN',
+      patches: nextPatches,
+      healingPlays: nextHealing,
     });
   };
 
@@ -138,6 +231,11 @@ export function TactileApp() {
     stem: StemId;
     note: string;
   }) => {
+    let updatedPatches: CanvasPatch[] = [];
+    let updatedHealing = state.healingPlays + 1;
+    let updatedMix: StemMix = state.stemMix;
+    const senderCity = state.userCity;
+
     commitState((prev) => {
       const meta = SCENE_META[payload.sceneId];
       const boostedMix: StemMix = {
@@ -157,7 +255,7 @@ export function TactileApp() {
 
       const newPatch: CanvasPatch = {
         id: `patch-${Date.now()}`,
-        city: 'HK',
+        city: prev.userCity || 'HK',
         sceneId: payload.sceneId,
         texture: meta.textureFallback,
         stem: payload.stem,
@@ -168,15 +266,27 @@ export function TactileApp() {
         mix: boostedMix,
       };
 
+      updatedPatches = [...prev.patches, newPatch];
+      updatedHealing = prev.healingPlays + 1;
+      updatedMix = boostedMix;
       audioEngine.setMix(boostedMix);
 
       return {
         ...prev,
-        patches: [...prev.patches, newPatch],
+        patches: updatedPatches,
         stemMix: boostedMix,
-        healingPlays: prev.healingPlays + 1,
+        healingPlays: updatedHealing,
       };
-    }, 'HK');
+    });
+
+    roomHandleRef.current?.publishCanvas({
+      senderCity,
+      event: 'PATCH_ADDED',
+      patches: updatedPatches,
+      healingPlays: updatedHealing,
+      latestMix: updatedMix,
+      notePreview: payload.note,
+    });
   };
 
   const handleSimulateStrangerPatch = async () => {
@@ -187,6 +297,10 @@ export function TactileApp() {
     strangerCursorRef.current += 1;
 
     await audioEngine.playGiveBackChord(preset.stem);
+    let updatedPatches: CanvasPatch[] = [];
+    let updatedHealing = state.healingPlays + 1;
+    let updatedMix: StemMix = state.stemMix;
+
     commitState((prev) => {
       const nextMix: StemMix = {
         cello: preset.stem === 'cello' ? 0.88 : 0.62,
@@ -205,19 +319,42 @@ export function TactileApp() {
         artistCredit: ARTIST_CREDIT,
         mix: nextMix,
       };
+      updatedPatches = [...prev.patches, newPatch];
+      updatedHealing = prev.healingPlays + 1;
+      updatedMix = nextMix;
       audioEngine.setMix(nextMix);
       return {
         ...prev,
-        patches: [...prev.patches, newPatch],
+        patches: updatedPatches,
         stemMix: nextMix,
-        healingPlays: prev.healingPlays + 1,
+        healingPlays: updatedHealing,
       };
-    }, preset.city);
+    });
+
+    roomHandleRef.current?.publishCanvas({
+      senderCity: preset.city,
+      event: 'PATCH_ADDED',
+      patches: updatedPatches,
+      healingPlays: updatedHealing,
+      latestMix: updatedMix,
+      notePreview: preset.note,
+    });
 
     setActiveTab('canvas');
     setCanvasPhase('EXPLORE');
     setIncomingToast(`Incoming patch from ${preset.city} — "${preset.note}"`);
     setTimeout(() => setIncomingToast(null), 5000);
+  };
+
+  const handleLoadSampleDiary = () => {
+    const samples = createSamplePitchMemories();
+    commitState((prev) => ({
+      ...prev,
+      memories: samples,
+      selectedMemoryId: samples[0].id,
+      trialDay: 3,
+      trialState: 'active',
+    }));
   };
 
   const handleToggleTrialState = () => {
@@ -237,8 +374,8 @@ export function TactileApp() {
     });
   };
 
-  const handleResetDemo = () => {
-    const fresh = storageRepo.resetState();
+  const handleResetFresh = () => {
+    const fresh = storageRepo.resetFreshState();
     setState(fresh);
     setCanvasPhase('EXPLORE');
     setIsSoundscapeOpen(false);
@@ -246,8 +383,14 @@ export function TactileApp() {
     setDemoMode(false);
     audioEngine.setMix(fresh.stemMix);
     audioEngine.setMuted(false);
-    syncRef.current?.broadcast(fresh);
-    setIncomingToast('Demo state restored cleanly.');
+    roomHandleRef.current?.publishCanvas({
+      senderCity: fresh.userCity,
+      event: 'SYNC',
+      patches: fresh.patches,
+      healingPlays: fresh.healingPlays,
+      latestMix: fresh.stemMix,
+    });
+    setIncomingToast('Reset to fresh Day 1 sanctuary.');
     setTimeout(() => setIncomingToast(null), 3200);
   };
 
@@ -283,9 +426,16 @@ export function TactileApp() {
       <TopNav
         activeTab={activeTab}
         onSelectTab={handleSelectTab}
+        roomId={roomId || 'SYNC'}
+        syncStatus={syncStatus}
+        peers={peers}
+        userCity={state.userCity}
+        memoryCount={state.memories.length}
         trialState={state.trialState}
         isMuted={state.isMuted}
         demoMode={demoMode}
+        onChangeUserCity={(city) => commitState((prev) => ({ ...prev, userCity: city }))}
+        onJoinRoom={handleJoinRoom}
         onToggleDemoMode={() => {
           setDemoMode((prev) => {
             const next = !prev;
@@ -294,9 +444,10 @@ export function TactileApp() {
           });
         }}
         onToggleTrialState={handleToggleTrialState}
+        onLoadSampleDiary={handleLoadSampleDiary}
         onSimulateStrangerPatch={handleSimulateStrangerPatch}
         onToggleMute={handleToggleMute}
-        onResetDemo={handleResetDemo}
+        onResetFresh={handleResetFresh}
       />
 
       <AnimatePresence mode="wait">
@@ -376,6 +527,7 @@ export function TactileApp() {
               onApplyEvolutionMix={(mix) =>
                 commitState((prev) => ({ ...prev, stemMix: mix }))
               }
+              onReturnToCanvas={() => handleSelectTab('canvas')}
             />
           </motion.div>
         )}
