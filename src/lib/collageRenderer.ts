@@ -1,4 +1,4 @@
-import { CanvasPatch, TextureId } from './types';
+import { assetPath, CanvasPatch, SCENE_META, SceneId, TextureId } from './types';
 
 // Deterministic Mulberry32 PRNG for reproducible organic torn paper geometry
 function createRng(seed: number) {
@@ -17,6 +17,57 @@ interface Point {
   y: number;
 }
 
+// Shared image cache for hand-painted watercolor/gouache scenes
+const sceneImageCache = new Map<string, HTMLImageElement>();
+const sceneListeners = new Set<() => void>();
+
+export function subscribeSceneImages(listener: () => void): () => void {
+  sceneListeners.add(listener);
+  return () => {
+    sceneListeners.delete(listener);
+  };
+}
+
+function getSceneImage(sceneId: SceneId): HTMLImageElement | null {
+  if (typeof window === 'undefined') return null;
+  const meta = SCENE_META[sceneId];
+  if (!meta?.imagePath) return null;
+  const url = assetPath(meta.imagePath);
+  const existing = sceneImageCache.get(url);
+  if (existing) {
+    return existing.complete && existing.naturalWidth > 0 ? existing : null;
+  }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    sceneListeners.forEach((fn) => fn());
+  };
+  img.src = url;
+  sceneImageCache.set(url, img);
+  return null;
+}
+
+export function loadSceneImageAsync(sceneId: SceneId): Promise<HTMLImageElement | null> {
+  if (typeof window === 'undefined') return Promise.resolve(null);
+  const meta = SCENE_META[sceneId];
+  if (!meta?.imagePath) return Promise.resolve(null);
+  const url = assetPath(meta.imagePath);
+  const existing = sceneImageCache.get(url);
+  if (existing && existing.complete && existing.naturalWidth > 0) {
+    return Promise.resolve(existing);
+  }
+  return new Promise((resolve) => {
+    const img = existing ?? new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    if (!existing) {
+      img.src = url;
+      sceneImageCache.set(url, img);
+    }
+  });
+}
+
 let cachedGrainCanvas: HTMLCanvasElement | null = null;
 
 function getPaperGrainTile(): HTMLCanvasElement | null {
@@ -33,7 +84,7 @@ function getPaperGrainTile(): HTMLCanvasElement | null {
   const rng = createRng(99173);
   for (let i = 0; i < img.data.length; i += 4) {
     const v = rng() > 0.5 ? 255 : 0;
-    const alpha = Math.floor(rng() * 19);
+    const alpha = Math.floor(rng() * 17);
     img.data[i] = v;
     img.data[i + 1] = v;
     img.data[i + 2] = v;
@@ -41,13 +92,12 @@ function getPaperGrainTile(): HTMLCanvasElement | null {
   }
   ctx.putImageData(img, 0, 0);
 
-  // Subtle horizontal & vertical paper fibers
-  ctx.strokeStyle = 'rgba(255,248,235,0.06)';
+  ctx.strokeStyle = 'rgba(255,248,235,0.05)';
   ctx.lineWidth = 0.7;
-  for (let i = 0; i < 48; i++) {
+  for (let i = 0; i < 42; i++) {
     const x = rng() * size;
     const y = rng() * size;
-    const len = 6 + rng() * 18;
+    const len = 6 + rng() * 16;
     const ang = rng() * Math.PI * 2;
     ctx.beginPath();
     ctx.moveTo(x, y);
@@ -59,10 +109,6 @@ function getPaperGrainTile(): HTMLCanvasElement | null {
   return c;
 }
 
-/**
- * Generates an organic jagged torn-paper polygon by subdividing base control points
- * with multi-octave normal perturbation.
- */
 function buildTornPolygon(
   basePoints: Point[],
   seed: number,
@@ -82,13 +128,12 @@ function buildTornPolygon(
     const nx = -dy / len;
     const ny = dx / len;
 
-    // Generate two octaves of smooth + fine fibrous noise along the edge
     const lowFreqPhase = rng() * Math.PI * 2;
     const midFreqPhase = rng() * Math.PI * 2;
 
     for (let s = 0; s < stepsPerEdge; s++) {
       const t = s / stepsPerEdge;
-      const envelope = Math.sin(t * Math.PI); // pin corners gently
+      const envelope = Math.sin(t * Math.PI);
       const wave =
         Math.sin(t * Math.PI * 3 + lowFreqPhase) * 0.55 +
         Math.sin(t * Math.PI * 9 + midFreqPhase) * 0.25;
@@ -136,6 +181,31 @@ function insetPolygon(pts: Point[], insetPx: number): Point[] {
   });
 }
 
+function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  bounds: { x: number; y: number; w: number; h: number }
+) {
+  const imgRatio = img.naturalWidth / Math.max(1, img.naturalHeight);
+  const boxRatio = bounds.w / Math.max(1, bounds.h);
+  let drawW = bounds.w;
+  let drawH = bounds.h;
+  let offsetX = bounds.x;
+  let offsetY = bounds.y;
+
+  if (imgRatio > boxRatio) {
+    drawH = bounds.h;
+    drawW = drawH * imgRatio;
+    offsetX = bounds.x - (drawW - bounds.w) * 0.5;
+  } else {
+    drawW = bounds.w;
+    drawH = drawW / imgRatio;
+    offsetY = bounds.y - (drawH - bounds.h) * 0.5;
+  }
+
+  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+}
+
 function paintTextureFill(
   ctx: CanvasRenderingContext2D,
   texture: TextureId,
@@ -147,27 +217,25 @@ function paintTextureFill(
 
   if (texture === 'indigo') {
     const baseGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    baseGrad.addColorStop(0, '#0C1A33');
-    baseGrad.addColorStop(0.45, '#172E58');
-    baseGrad.addColorStop(1, '#264475');
+    baseGrad.addColorStop(0, '#101B2E');
+    baseGrad.addColorStop(0.5, '#162032');
+    baseGrad.addColorStop(1, '#1E3354');
     ctx.fillStyle = baseGrad;
     ctx.fillRect(x, y, w, h);
 
     const colors = [
-      'rgba(10, 22, 46, 0.58)',
-      'rgba(34, 62, 112, 0.45)',
-      'rgba(66, 98, 146, 0.32)',
-      'rgba(14, 30, 62, 0.52)',
-      'rgba(102, 132, 170, 0.2)',
+      'rgba(10, 20, 38, 0.55)',
+      'rgba(28, 52, 92, 0.42)',
+      'rgba(52, 82, 128, 0.25)',
+      'rgba(12, 24, 48, 0.5)',
     ];
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 12; i++) {
       const bx = x + rng() * w;
       const by = y + rng() * h;
-      const br = (0.14 + rng() * 0.34) * Math.max(w, h);
+      const br = (0.16 + rng() * 0.32) * Math.max(w, h);
       const grad = ctx.createRadialGradient(bx, by, br * 0.08, bx, by, br);
       grad.addColorStop(0, colors[i % colors.length]);
-      grad.addColorStop(0.7, colors[(i + 2) % colors.length]);
-      grad.addColorStop(1, 'rgba(12, 26, 51, 0)');
+      grad.addColorStop(1, 'rgba(16, 27, 46, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -175,27 +243,25 @@ function paintTextureFill(
     }
   } else if (texture === 'amber') {
     const baseGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    baseGrad.addColorStop(0, '#E8DAC2');
-    baseGrad.addColorStop(0.5, '#E4D2B4');
-    baseGrad.addColorStop(1, '#D8BF98');
+    baseGrad.addColorStop(0, '#D89E5C');
+    baseGrad.addColorStop(0.5, '#B87333');
+    baseGrad.addColorStop(1, '#9E5C24');
     ctx.fillStyle = baseGrad;
     ctx.fillRect(x, y, w, h);
 
     const washes = [
-      'rgba(216, 134, 44, 0.55)',
-      'rgba(196, 108, 30, 0.48)',
-      'rgba(235, 174, 88, 0.46)',
-      'rgba(176, 88, 22, 0.34)',
-      'rgba(244, 212, 160, 0.38)',
+      'rgba(184, 115, 51, 0.58)',
+      'rgba(222, 160, 88, 0.46)',
+      'rgba(148, 78, 22, 0.36)',
+      'rgba(242, 208, 158, 0.4)',
     ];
-    for (let i = 0; i < 14; i++) {
-      const bx = x + (0.1 + rng() * 0.8) * w;
-      const by = y + (0.05 + rng() * 0.85) * h;
-      const br = (0.16 + rng() * 0.36) * Math.max(w, h);
+    for (let i = 0; i < 12; i++) {
+      const bx = x + (0.05 + rng() * 0.9) * w;
+      const by = y + (0.05 + rng() * 0.9) * h;
+      const br = (0.18 + rng() * 0.35) * Math.max(w, h);
       const grad = ctx.createRadialGradient(bx, by, br * 0.1, bx, by, br);
       grad.addColorStop(0, washes[i % washes.length]);
-      grad.addColorStop(0.65, washes[(i + 1) % washes.length]);
-      grad.addColorStop(1, 'rgba(229, 217, 195, 0)');
+      grad.addColorStop(1, 'rgba(216, 158, 92, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
@@ -203,70 +269,38 @@ function paintTextureFill(
     }
   } else if (texture === 'cream') {
     const baseGrad = ctx.createLinearGradient(x, y, x + w, y + h);
-    baseGrad.addColorStop(0, '#EBE2D0');
-    baseGrad.addColorStop(0.55, '#E1D4BE');
-    baseGrad.addColorStop(1, '#D6C6AC');
+    baseGrad.addColorStop(0, '#F3ECDF');
+    baseGrad.addColorStop(0.55, '#EFE7D6');
+    baseGrad.addColorStop(1, '#DFD2BC');
     ctx.fillStyle = baseGrad;
     ctx.fillRect(x, y, w, h);
 
-    // Warm cotton blotches
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 6; i++) {
       const bx = x + rng() * w;
       const by = y + rng() * h;
       const br = (0.2 + rng() * 0.3) * Math.max(w, h);
       const grad = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-      grad.addColorStop(0, i % 2 === 0 ? 'rgba(255, 250, 240, 0.32)' : 'rgba(182, 162, 134, 0.22)');
-      grad.addColorStop(1, 'rgba(229, 217, 195, 0)');
+      grad.addColorStop(0, i % 2 === 0 ? 'rgba(255, 252, 244, 0.35)' : 'rgba(184, 164, 134, 0.2)');
+      grad.addColorStop(1, 'rgba(239, 231, 214, 0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
       ctx.arc(bx, by, br, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // Subtle woven linen lines
-    ctx.strokeStyle = 'rgba(120, 102, 80, 0.05)';
-    ctx.lineWidth = 1;
-    const step = Math.max(4, Math.min(8, w / 60));
-    for (let lx = x; lx < x + w; lx += step) {
-      ctx.beginPath();
-      ctx.moveTo(lx, y);
-      ctx.lineTo(lx, y + h);
-      ctx.stroke();
-    }
-    for (let ly = y; ly < y + h; ly += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, ly);
-      ctx.lineTo(x + w, ly);
-      ctx.stroke();
-    }
   } else {
-    // silver
     const baseGrad = ctx.createLinearGradient(x, y, x + w, y + h);
     baseGrad.addColorStop(0, '#D4D9DF');
-    baseGrad.addColorStop(0.45, '#AEB6C0');
+    baseGrad.addColorStop(0.5, '#AEB6C0');
     baseGrad.addColorStop(1, '#828B97');
     ctx.fillStyle = baseGrad;
     ctx.fillRect(x, y, w, h);
-
-    for (let i = 0; i < 10; i++) {
-      const bx = x + rng() * w;
-      const by = y + rng() * h;
-      const br = (0.16 + rng() * 0.3) * Math.max(w, h);
-      const grad = ctx.createRadialGradient(bx, by, 0, bx, by, br);
-      grad.addColorStop(0, i % 2 === 0 ? 'rgba(250, 252, 255, 0.32)' : 'rgba(54, 64, 78, 0.25)');
-      grad.addColorStop(1, 'rgba(160, 168, 178, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(bx, by, br, 0, Math.PI * 2);
-      ctx.fill();
-    }
   }
 }
 
 function drawTornFragment(
   ctx: CanvasRenderingContext2D,
   basePoints: Point[],
-  texture: TextureId,
+  fill: { kind: 'texture'; texture: TextureId } | { kind: 'scene'; sceneId: SceneId },
   seed: number,
   options: {
     roughness: number;
@@ -274,13 +308,12 @@ function drawTornFragment(
     shadowBlur: number;
     glowColor?: string;
     glowBlur?: number;
-    peelProgress?: number; // 0..1 when being taken
+    curledCorner?: boolean;
   }
 ) {
-  const outerPts = buildTornPolygon(basePoints, seed, options.roughness, 24);
+  const outerPts = buildTornPolygon(basePoints, seed, options.roughness, 22);
   const innerPts = insetPolygon(outerPts, options.deckleWidth);
 
-  // Bounding box
   let minX = Infinity,
     minY = Infinity,
     maxX = -Infinity,
@@ -292,9 +325,16 @@ function drawTornFragment(
     if (p.y > maxY) maxY = p.y;
   }
 
+  const bounds = {
+    x: minX,
+    y: minY,
+    w: Math.max(1, maxX - minX),
+    h: Math.max(1, maxY - minY),
+  };
+
   ctx.save();
 
-  // Optional warm amber backlight glow behind the featured torn piece
+  // Optional warm amber backlight glow behind the featured piece
   if (options.glowColor && options.glowBlur) {
     ctx.save();
     ctx.shadowColor = options.glowColor;
@@ -302,8 +342,7 @@ function drawTornFragment(
     ctx.fillStyle = options.glowColor;
     tracePolygon(ctx, outerPts);
     ctx.fill();
-    // Second tighter bright core glow
-    ctx.shadowColor = 'rgba(255, 224, 164, 0.92)';
+    ctx.shadowColor = 'rgba(255, 224, 164, 0.9)';
     ctx.shadowBlur = options.glowBlur * 0.45;
     ctx.fill();
     ctx.restore();
@@ -311,38 +350,46 @@ function drawTornFragment(
 
   // Drop shadow + fibrous white/cream torn deckle edge
   ctx.save();
-  ctx.shadowColor = 'rgba(4, 10, 22, 0.56)';
+  ctx.shadowColor = 'rgba(6, 12, 24, 0.52)';
   ctx.shadowBlur = options.shadowBlur;
   ctx.shadowOffsetX = options.shadowBlur * 0.14;
   ctx.shadowOffsetY = options.shadowBlur * 0.24;
 
   const deckleGrad = ctx.createLinearGradient(minX, minY, maxX, maxY);
-  deckleGrad.addColorStop(0, '#F5EFE3');
-  deckleGrad.addColorStop(0.5, '#E9E0CE');
-  deckleGrad.addColorStop(1, '#D7CCB7');
+  deckleGrad.addColorStop(0, '#F7F2E8');
+  deckleGrad.addColorStop(0.5, '#EDE5D5');
+  deckleGrad.addColorStop(1, '#DDD1BC');
   ctx.fillStyle = deckleGrad;
   tracePolygon(ctx, outerPts);
   ctx.fill();
   ctx.restore();
 
-  // Clipped inner painted paper body
+  // Clipped inner artwork or watercolor paper fill
   ctx.save();
   tracePolygon(ctx, innerPts);
   ctx.clip();
-  paintTextureFill(
-    ctx,
-    texture,
-    { x: minX, y: minY, w: Math.max(1, maxX - minX), h: Math.max(1, maxY - minY) },
-    seed
-  );
 
-  // Subtle paper grain overlay inside fragment
+  if (fill.kind === 'scene') {
+    const img = getSceneImage(fill.sceneId);
+    if (img) {
+      drawCoverImage(ctx, img, bounds);
+    } else {
+      const meta = SCENE_META[fill.sceneId];
+      paintTextureFill(ctx, meta?.textureFallback ?? 'amber', bounds, seed);
+    }
+  } else {
+    paintTextureFill(ctx, fill.texture, bounds, seed);
+  }
+
   const grain = getPaperGrainTile();
   if (grain) {
     const pattern = ctx.createPattern(grain, 'repeat');
     if (pattern) {
+      ctx.save();
+      ctx.globalAlpha = fill.kind === 'scene' ? 0.22 : 0.45;
       ctx.fillStyle = pattern;
-      ctx.fillRect(minX, minY, maxX - minX, maxY - minY);
+      ctx.fillRect(minX, minY, bounds.w, bounds.h);
+      ctx.restore();
     }
   }
   ctx.restore();
@@ -350,38 +397,106 @@ function drawTornFragment(
   // Subtle fibrous highlight stroke along torn edge
   ctx.save();
   tracePolygon(ctx, outerPts);
-  ctx.strokeStyle = 'rgba(255, 251, 242, 0.42)';
+  ctx.strokeStyle = 'rgba(255, 251, 242, 0.48)';
   ctx.lineWidth = Math.max(0.8, options.deckleWidth * 0.18);
   ctx.stroke();
   ctx.restore();
 
+  // Gently curled bottom-right torn corner on interactive focal piece (Figures 1 & 4)
+  if (options.curledCorner) {
+    const curlSize = Math.min(bounds.w, bounds.h) * 0.21;
+    const cx = maxX - options.deckleWidth * 0.7;
+    const cy = maxY - options.deckleWidth * 0.7;
+
+    ctx.save();
+    // Cast shadow underneath the curled flap
+    ctx.beginPath();
+    ctx.moveTo(cx - curlSize * 1.1, cy);
+    ctx.quadraticCurveTo(cx - curlSize * 0.25, cy - curlSize * 0.12, cx, cy - curlSize * 1.05);
+    ctx.lineTo(cx + curlSize * 0.1, cy + curlSize * 0.1);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(8, 12, 20, 0.36)';
+    ctx.filter = 'blur(4px)';
+    ctx.fill();
+    ctx.filter = 'none';
+
+    // Warm cream curled underside flap
+    ctx.beginPath();
+    ctx.moveTo(cx - curlSize, cy - curlSize * 0.04);
+    ctx.quadraticCurveTo(cx - curlSize * 0.32, cy - curlSize * 0.55, cx - curlSize * 0.06, cy - curlSize);
+    ctx.quadraticCurveTo(cx - curlSize * 0.62, cy - curlSize * 0.72, cx - curlSize, cy - curlSize * 0.04);
+    ctx.closePath();
+    const curlGrad = ctx.createLinearGradient(cx - curlSize, cy, cx, cy - curlSize);
+    curlGrad.addColorStop(0, '#E8DAC2');
+    curlGrad.addColorStop(0.55, '#FBF6EC');
+    curlGrad.addColorStop(1, '#D5C3A5');
+    ctx.fillStyle = curlGrad;
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.32)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetX = -3;
+    ctx.shadowOffsetY = -3;
+    ctx.fill();
+    ctx.restore();
+  }
+
   ctx.restore();
+}
+
+export interface FocalBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export function getFocalPieceBounds(width: number, height: number): FocalBounds {
+  const isPortrait = height > width * 1.05;
+  if (isPortrait) {
+    return {
+      x: width * 0.14,
+      y: height * 0.16,
+      w: width * 0.52,
+      h: height * 0.32,
+    };
+  }
+  return {
+    x: width * 0.165,
+    y: height * 0.23,
+    w: width * 0.235,
+    h: height * 0.54,
+  };
 }
 
 export interface CollageRenderOptions {
   patches: CanvasPatch[];
-  /** Number of patches to render (for Live Canvas Evolution scrubbing) */
+  /** Number of patches to render (for World Canvas evolution scrubbing) */
   stageCount?: number;
-  /** Optional override seed (e.g. for distinct Visual Diary memories) */
-  memorySeed?: number;
-  /** Preview texture inside the center-left cutout while patching */
-  previewTexture?: TextureId | null;
-  /** Whether the featured piece is currently torn out (void state) */
+  /** Optional override for the featured focal scene (e.g., User's piece in World Canvas mode) */
+  focalSceneOverride?: SceneId;
+  /** Preview scene/texture inside the glowing void during Phase 3 (PATCHING) */
+  previewScene?: SceneId | null;
+  /** Whether the focal piece is currently torn out (Void state in TEARING / PATCHING) */
   isCutoutVoid?: boolean;
-  /** Subtle dimming for Soundscape view */
-  dimAmount?: number;
-  /** Draw concentric glowing amber rings (Soundscape view) */
-  showSoundRings?: boolean;
-  /** Live audio amplitude 0..1 for Soundscape rings */
-  audioAmplitude?: number;
-  /** Atmosphere X/Y 0..1 for Soundscape rings position/spread */
-  atmosphereX?: number;
-  atmosphereY?: number;
-  /** Extra animation time in seconds */
-  timeSec?: number;
+  /** Show subtle curled bottom-right corner on the focal piece */
+  showCurledCorner?: boolean;
+  /** Extra warm amber pulse (e.g., Demo Mode Step 1 or Void pulsing) */
+  pulsePhase?: number;
+  /** Optional editorial caption rendered inside the dark indigo center patch */
+  centerCaption?: string;
 }
 
-export function renderTornPaperCollage(
+const SURROUNDING_ROTATIONS: SceneId[][] = [
+  // Stage 1 (HK)
+  ['tokyo-rain-alley', 'hokkaido-snow', 'starry-sea', 'mediterranean-terrace', 'european-hills', 'lisbon-tram'],
+  // Stage 2 (Tokyo)
+  ['mediterranean-terrace', 'tokyo-rain-alley', 'lisbon-tram', 'hokkaido-snow', 'starry-sea', 'european-hills'],
+  // Stage 3 (London)
+  ['mediterranean-terrace', 'hokkaido-snow', 'lisbon-tram', 'tokyo-rain-alley', 'european-hills', 'starry-sea'],
+  // Stage 4 (Now — exact match to Figure 1 & Figure 4!)
+  ['mediterranean-terrace', 'hokkaido-snow', 'lisbon-tram', 'tokyo-rain-alley', 'european-hills', 'starry-sea'],
+];
+
+export function renderHybridCollage(
   ctx: CanvasRenderingContext2D,
   width: number,
   height: number,
@@ -390,271 +505,346 @@ export function renderTornPaperCollage(
   const {
     patches,
     stageCount,
-    memorySeed,
-    previewTexture = null,
+    focalSceneOverride,
+    previewScene = null,
     isCutoutVoid = false,
-    dimAmount = 0,
-    showSoundRings = false,
-    audioAmplitude = 0.35,
-    atmosphereX = 0.65,
-    atmosphereY = 0.52,
-    timeSec = 0,
+    showCurledCorner = true,
+    pulsePhase = 0,
   } = opts;
 
   const activeCount = Math.max(1, Math.min(patches.length, stageCount ?? patches.length));
   const activePatches = patches.slice(0, activeCount);
   const latestPatch = activePatches[activePatches.length - 1];
-  const baseSeed = (memorySeed ?? latestPatch?.seed ?? 417) + activeCount * 31;
+  const baseSeed = (latestPatch?.seed ?? 417) + activeCount * 19;
 
   const isPortrait = height > width * 1.05;
   const scaleRef = Math.min(width, height);
-  const roughness = Math.max(4, scaleRef * 0.015);
-  const deckle = Math.max(3, scaleRef * 0.011);
+  const roughness = Math.max(4, scaleRef * 0.013);
+  const deckle = Math.max(4, scaleRef * 0.012);
+
+  // Pick surrounding 6 global scenes for current evolution stage
+  const stageIdx = Math.min(SURROUNDING_ROTATIONS.length - 1, Math.max(0, activeCount - 1));
+  const [
+    topLeftScene,
+    topCenterScene,
+    topRightScene,
+    bottomLeftScene,
+    bottomMidScene,
+    bottomRightScene,
+  ] = SURROUNDING_ROTATIONS[stageIdx];
 
   ctx.clearRect(0, 0, width, height);
 
-  // 1. Base Deep Indigo Watercolor Backdrop
+  // 1. Base Deep Indigo Cotton Paper Backdrop (#162032)
   paintTextureFill(ctx, 'indigo', { x: 0, y: 0, w: width, h: height }, baseSeed + 11);
 
-  // 2. Structural Layered Torn Paper Fragments (matching Desktop Refs A/B/C & Mobile Refs)
-  // Top-left deep indigo torn ridge
+  // 2. Background V2 Torn-Paper Bridging Strips (Indigo + Burnt Amber + Cream)
+  // Vertical burnt-amber watercolor column between top-left & top-center
   drawTornFragment(
     ctx,
     [
-      { x: -width * 0.05, y: -height * 0.05 },
-      { x: width * (isPortrait ? 0.58 : 0.31), y: -height * 0.05 },
-      { x: width * (isPortrait ? 0.22 : 0.14), y: height * 0.26 },
-      { x: -width * 0.05, y: height * 0.36 },
+      { x: width * (isPortrait ? 0.34 : 0.34), y: -height * 0.04 },
+      { x: width * (isPortrait ? 0.56 : 0.49), y: -height * 0.04 },
+      { x: width * (isPortrait ? 0.52 : 0.47), y: height * 0.44 },
+      { x: width * (isPortrait ? 0.32 : 0.35), y: height * 0.42 },
     ],
-    'indigo',
-    baseSeed + 101,
-    { roughness, deckleWidth: deckle * 1.1, shadowBlur: scaleRef * 0.03 }
+    { kind: 'texture', texture: 'amber' },
+    baseSeed + 111,
+    { roughness, deckleWidth: deckle, shadowBlur: scaleRef * 0.028 }
   );
 
-  // Far-left warm cream linen torn edge
+  // Bottom-left warm cream/amber wash strip behind audio dock
   drawTornFragment(
     ctx,
     [
-      { x: -width * 0.06, y: height * 0.29 },
-      { x: width * (isPortrait ? 0.14 : 0.13), y: height * 0.26 },
-      { x: width * (isPortrait ? 0.17 : 0.15), y: height * 0.51 },
-      { x: width * (isPortrait ? 0.13 : 0.14), y: height * 0.69 },
-      { x: width * (isPortrait ? 0.32 : 0.24), y: height * 0.8 },
-      { x: width * (isPortrait ? 0.18 : 0.09), y: height * 0.92 },
-      { x: -width * 0.06, y: height * 0.65 },
+      { x: -width * 0.04, y: height * 0.64 },
+      { x: width * (isPortrait ? 0.44 : 0.29), y: height * 0.62 },
+      { x: width * (isPortrait ? 0.46 : 0.31), y: height * 1.05 },
+      { x: -width * 0.04, y: height * 1.05 },
     ],
-    activePatches[0]?.texture === 'silver' ? 'silver' : 'cream',
+    { kind: 'texture', texture: 'amber' },
+    baseSeed + 112,
+    { roughness, deckleWidth: deckle, shadowBlur: scaleRef * 0.026 }
+  );
+
+  // Bottom-center burnt amber vertical bridging strip
+  drawTornFragment(
+    ctx,
+    [
+      { x: width * (isPortrait ? 0.44 : 0.49), y: height * 0.58 },
+      { x: width * (isPortrait ? 0.62 : 0.59), y: height * 0.58 },
+      { x: width * (isPortrait ? 0.6 : 0.58), y: height * 1.05 },
+      { x: width * (isPortrait ? 0.42 : 0.48), y: height * 1.05 },
+    ],
+    { kind: 'texture', texture: 'amber' },
+    baseSeed + 113,
+    { roughness, deckleWidth: deckle, shadowBlur: scaleRef * 0.025 }
+  );
+
+  // 3. Six Hand-Painted Global Watercolor Scenes (matching Figures 1 & 4)
+  // 3A. Top-Left: Sunlit Mediterranean Coastal Terrace
+  drawTornFragment(
+    ctx,
+    [
+      { x: -width * 0.04, y: -height * 0.04 },
+      { x: width * (isPortrait ? 0.58 : 0.285), y: -height * 0.04 },
+      { x: width * (isPortrait ? 0.54 : 0.265), y: height * (isPortrait ? 0.32 : 0.49) },
+      { x: -width * 0.04, y: height * (isPortrait ? 0.34 : 0.47) },
+    ],
+    { kind: 'scene', sceneId: topLeftScene },
+    baseSeed + 201,
+    { roughness, deckleWidth: deckle * 1.15, shadowBlur: scaleRef * 0.038 }
+  );
+
+  // 3B. Top-Center: Snowy Hokkaido Dawn Cabin
+  drawTornFragment(
+    ctx,
+    [
+      { x: width * (isPortrait ? 0.48 : 0.465), y: -height * 0.04 },
+      { x: width * (isPortrait ? 1.04 : 0.805), y: -height * 0.04 },
+      { x: width * (isPortrait ? 1.04 : 0.785), y: height * (isPortrait ? 0.34 : 0.41) },
+      { x: width * (isPortrait ? 0.46 : 0.475), y: height * (isPortrait ? 0.32 : 0.41) },
+    ],
+    { kind: 'scene', sceneId: topCenterScene },
     baseSeed + 202,
-    { roughness, deckleWidth: deckle * 1.05, shadowBlur: scaleRef * 0.035 }
+    { roughness, deckleWidth: deckle * 1.15, shadowBlur: scaleRef * 0.038 }
   );
 
-  // Top-right large Warm Amber Watercolor paper sheet (iconic focal balance)
-  const topRightTex: TextureId =
-    activeCount >= 2 ? activePatches[1]?.texture ?? 'amber' : 'amber';
+  // 3C. Top-Right: Golden Hour Lisbon Tram
   drawTornFragment(
     ctx,
     [
-      { x: width * (isPortrait ? 0.56 : 0.44), y: -height * 0.05 },
-      { x: width * (isPortrait ? 1.06 : 0.86), y: -height * 0.05 },
-      { x: width * (isPortrait ? 1.06 : 0.84), y: height * 0.39 },
-      { x: width * (isPortrait ? 0.72 : 0.51), y: height * 0.37 },
-      { x: width * (isPortrait ? 0.54 : 0.46), y: height * 0.16 },
+      { x: width * (isPortrait ? 0.62 : 0.775), y: -height * 0.04 },
+      { x: width * 1.05, y: -height * 0.04 },
+      { x: width * 1.05, y: height * (isPortrait ? 0.52 : 0.54) },
+      { x: width * (isPortrait ? 0.64 : 0.77), y: height * (isPortrait ? 0.5 : 0.53) },
     ],
-    topRightTex === 'indigo' ? 'amber' : topRightTex,
-    baseSeed + 303,
-    { roughness: roughness * 1.1, deckleWidth: deckle * 1.2, shadowBlur: scaleRef * 0.045 }
+    { kind: 'scene', sceneId: topRightScene },
+    baseSeed + 203,
+    { roughness, deckleWidth: deckle * 1.15, shadowBlur: scaleRef * 0.04 }
   );
 
-  // Bottom-center / bottom-right warm amber watercolor sweep
+  // 3D. Bottom-Center-Left: Rainy Lantern Alley (Tokyo / HK)
   drawTornFragment(
     ctx,
     [
-      { x: width * (isPortrait ? 0.28 : 0.24), y: height * 0.81 },
-      { x: width * (isPortrait ? 0.78 : 0.59), y: height * 0.68 },
-      { x: width * (isPortrait ? 1.05 : 0.72), y: height * 0.82 },
-      { x: width * (isPortrait ? 0.98 : 0.66), y: height * 1.08 },
-      { x: width * (isPortrait ? 0.35 : 0.29), y: height * 1.08 },
+      { x: width * (isPortrait ? 0.02 : 0.31), y: height * (isPortrait ? 0.62 : 0.6) },
+      { x: width * (isPortrait ? 0.56 : 0.52), y: height * (isPortrait ? 0.62 : 0.6) },
+      { x: width * (isPortrait ? 0.54 : 0.51), y: height * 1.05 },
+      { x: width * (isPortrait ? 0.02 : 0.32), y: height * 1.05 },
     ],
-    activeCount >= 3 && activePatches[2]?.texture === 'silver' ? 'silver' : 'amber',
-    baseSeed + 404,
-    { roughness: roughness * 1.05, deckleWidth: deckle * 1.15, shadowBlur: scaleRef * 0.04 }
+    { kind: 'scene', sceneId: bottomLeftScene },
+    baseSeed + 204,
+    { roughness, deckleWidth: deckle * 1.1, shadowBlur: scaleRef * 0.036 }
   );
 
-  // Right-side cream torn linen overlap (visible from stage 3+)
-  if (activeCount >= 2) {
+  // 3E. Bottom-Center-Right: Sunlit European Green Hills
+  drawTornFragment(
+    ctx,
+    [
+      { x: width * (isPortrait ? 0.48 : 0.565), y: height * (isPortrait ? 0.64 : 0.55) },
+      { x: width * (isPortrait ? 1.04 : 0.815), y: height * (isPortrait ? 0.64 : 0.55) },
+      { x: width * (isPortrait ? 1.04 : 0.805), y: height * 1.05 },
+      { x: width * (isPortrait ? 0.48 : 0.575), y: height * 1.05 },
+    ],
+    { kind: 'scene', sceneId: bottomMidScene },
+    baseSeed + 205,
+    { roughness, deckleWidth: deckle * 1.1, shadowBlur: scaleRef * 0.036 }
+  );
+
+  // 3F. Bottom-Right: Starry Midnight Crescent Moon Sea
+  if (!isPortrait) {
     drawTornFragment(
       ctx,
       [
-        { x: width * (isPortrait ? 0.76 : 0.58), y: height * 0.58 },
-        { x: width * (isPortrait ? 1.05 : 0.75), y: height * 0.55 },
-        { x: width * (isPortrait ? 1.06 : 0.82), y: height * 0.77 },
-        { x: width * (isPortrait ? 0.84 : 0.61), y: height * 0.84 },
+        { x: width * 0.795, y: height * 0.6 },
+        { x: width * 1.05, y: height * 0.6 },
+        { x: width * 1.05, y: height * 1.05 },
+        { x: width * 0.79, y: height * 1.05 },
       ],
-      'cream',
-      baseSeed + 505,
-      { roughness: roughness * 0.9, deckleWidth: deckle * 0.95, shadowBlur: scaleRef * 0.036 }
+      { kind: 'scene', sceneId: bottomRightScene },
+      baseSeed + 206,
+      { roughness, deckleWidth: deckle * 1.1, shadowBlur: scaleRef * 0.038 }
     );
   }
 
-  // Additional dynamic evolution fragments for patches beyond initial 4
-  if (activeCount > 4) {
-    for (let i = 4; i < activeCount; i++) {
-      const p = activePatches[i];
-      const rng = createRng(p.seed + i * 97);
-      const cx = width * (0.36 + rng() * 0.32);
-      const cy = height * (0.28 + rng() * 0.42);
-      const rx = width * (0.07 + rng() * 0.06);
-      const ry = height * (0.09 + rng() * 0.07);
-      drawTornFragment(
-        ctx,
-        [
-          { x: cx - rx, y: cy - ry * 0.7 },
-          { x: cx + rx * 0.7, y: cy - ry },
-          { x: cx + rx, y: cy + ry * 0.6 },
-          { x: cx - rx * 0.6, y: cy + ry },
-        ],
-        p.texture,
-        p.seed + 700 + i,
-        { roughness: roughness * 0.85, deckleWidth: deckle * 0.85, shadowBlur: scaleRef * 0.03 }
-      );
-    }
+  // 4. Mid-Right Warm Cream Parchment Torn Strip (overlap between Lisbon Tram & Starry Sea)
+  if (!isPortrait) {
+    drawTornFragment(
+      ctx,
+      [
+        { x: width * 0.73, y: height * 0.46 },
+        { x: width * 1.04, y: height * 0.51 },
+        { x: width * 1.04, y: height * 0.64 },
+        { x: width * 0.735, y: height * 0.61 },
+      ],
+      { kind: 'texture', texture: 'cream' },
+      baseSeed + 301,
+      { roughness: roughness * 0.9, deckleWidth: deckle * 0.95, shadowBlur: scaleRef * 0.032 }
+    );
   }
 
-  // 3. Featured Center-Left Glowing Torn Piece (Interactive Focus)
-  const fx = width * (isPortrait ? 0.46 : 0.255);
-  const fy = height * (isPortrait ? 0.42 : 0.44);
-  const fw = scaleRef * (isPortrait ? 0.34 : 0.19);
-  const fh = scaleRef * (isPortrait ? 0.34 : 0.26);
+  // 5. High-Contrast Deep Midnight Indigo Center Torn-Paper Patch (Anchor for White Serif Quote)
+  const capX = width * (isPortrait ? 0.08 : 0.375);
+  const capY = height * (isPortrait ? 0.50 : 0.375);
+  const capW = width * (isPortrait ? 0.84 : 0.28);
+  const capH = height * (isPortrait ? 0.14 : 0.255);
+  drawTornFragment(
+    ctx,
+    [
+      { x: capX, y: capY + capH * 0.08 },
+      { x: capX + capW, y: capY },
+      { x: capX + capW * 0.99, y: capY + capH * 0.94 },
+      { x: capX + capW * 0.01, y: capY + capH },
+    ],
+    { kind: 'texture', texture: 'indigo' },
+    baseSeed + 404,
+    { roughness: roughness * 0.95, deckleWidth: deckle * 1.05, shadowBlur: scaleRef * 0.04 }
+  );
 
-  const featuredPts: Point[] = [
-    { x: fx - fw * 0.62, y: fy - fh * 0.24 },
-    { x: fx - fw * 0.08, y: fy - fh * 0.62 },
-    { x: fx + fw * 0.48, y: fy - fh * 0.68 },
-    { x: fx + fw * 0.68, y: fy + fh * 0.1 },
-    { x: fx + fw * 0.42, y: fy + fh * 0.58 },
-    { x: fx - fw * 0.44, y: fy + fh * 0.64 },
+  // 6. Interactive Featured Focal Piece (Left-Center, Sunlit Window by default)
+  const focal = getFocalPieceBounds(width, height);
+  const focalPts: Point[] = [
+    { x: focal.x, y: focal.y + focal.h * 0.03 },
+    { x: focal.x + focal.w * 0.97, y: focal.y },
+    { x: focal.x + focal.w, y: focal.y + focal.h * 0.96 },
+    { x: focal.x + focal.w * 0.02, y: focal.y + focal.h },
   ];
 
-  // Warm radial golden backlight seam behind the featured torn piece
-  const glowRadius = Math.max(fw, fh) * 1.45;
-  const ambientGlow = ctx.createRadialGradient(fx, fy, glowRadius * 0.12, fx, fy, glowRadius);
-  ambientGlow.addColorStop(0, 'rgba(255, 214, 146, 0.92)');
-  ambientGlow.addColorStop(0.42, 'rgba(232, 152, 58, 0.42)');
-  ambientGlow.addColorStop(1, 'rgba(223, 138, 46, 0)');
+  const glowCx = focal.x + focal.w * 0.5;
+  const glowCy = focal.y + focal.h * 0.5;
+  const glowR = Math.max(focal.w, focal.h) * (0.95 + Math.sin(pulsePhase) * 0.06);
+  const glowGrad = ctx.createRadialGradient(glowCx, glowCy, glowR * 0.18, glowCx, glowCy, glowR);
+  glowGrad.addColorStop(0, isCutoutVoid ? 'rgba(255, 212, 134, 0.95)' : 'rgba(255, 206, 126, 0.78)');
+  glowGrad.addColorStop(0.55, 'rgba(245, 166, 75, 0.32)');
+  glowGrad.addColorStop(1, 'rgba(245, 166, 75, 0)');
   ctx.save();
-  ctx.fillStyle = ambientGlow;
+  ctx.fillStyle = glowGrad;
   ctx.beginPath();
-  ctx.arc(fx, fy, glowRadius, 0, Math.PI * 2);
+  ctx.arc(glowCx, glowCy, glowR, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
-  if (isCutoutVoid && !previewTexture) {
-    // Glowing empty void waiting to be patched
-    const voidPts = buildTornPolygon(featuredPts, baseSeed + 888, roughness * 0.85, 22);
+  if (isCutoutVoid && !previewScene) {
+    // Glowing torn-edge Void waiting to be patched (Phase 2 / Phase 3)
+    const voidPts = buildTornPolygon(focalPts, baseSeed + 888, roughness * 0.85, 22);
     ctx.save();
-    ctx.shadowColor = 'rgba(242, 180, 99, 0.95)';
-    ctx.shadowBlur = scaleRef * 0.06;
-    const voidGrad = ctx.createRadialGradient(fx, fy, 4, fx, fy, Math.max(fw, fh));
-    voidGrad.addColorStop(0, 'rgba(255, 226, 168, 0.95)');
-    voidGrad.addColorStop(0.55, 'rgba(235, 164, 72, 0.58)');
-    voidGrad.addColorStop(1, 'rgba(20, 23, 27, 0.35)');
+    ctx.shadowColor = 'rgba(245, 166, 75, 0.95)';
+    ctx.shadowBlur = scaleRef * 0.055;
+    const voidGrad = ctx.createRadialGradient(glowCx, glowCy, 8, glowCx, glowCy, Math.max(focal.w, focal.h) * 0.72);
+    voidGrad.addColorStop(0, 'rgba(255, 232, 184, 0.92)');
+    voidGrad.addColorStop(0.52, 'rgba(232, 154, 60, 0.52)');
+    voidGrad.addColorStop(1, 'rgba(20, 24, 32, 0.76)');
     ctx.fillStyle = voidGrad;
     tracePolygon(ctx, voidPts);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 236, 194, 0.88)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(255, 238, 198, 0.9)';
+    ctx.lineWidth = 2.2;
     ctx.stroke();
     ctx.restore();
   } else {
-    const featuredTexture: TextureId =
-      previewTexture ??
-      (latestPatch?.texture && latestPatch.texture !== 'indigo' && activeCount > 4
-        ? latestPatch.texture
-        : 'cream');
-    drawTornFragment(ctx, featuredPts, featuredTexture, baseSeed + 888, {
-      roughness: roughness * 0.82,
-      deckleWidth: deckle * 0.72,
-      shadowBlur: scaleRef * 0.032,
-      glowColor: 'rgba(252, 198, 114, 0.82)',
-      glowBlur: scaleRef * 0.045,
+    const activeScene: SceneId =
+      previewScene ?? focalSceneOverride ?? latestPatch?.sceneId ?? 'window-sea';
+    const meta = SCENE_META[activeScene];
+    const fill =
+      meta?.kind === 'torn_paper_bridge'
+        ? ({ kind: 'texture', texture: meta.textureFallback } as const)
+        : ({ kind: 'scene', sceneId: activeScene } as const);
+
+    drawTornFragment(ctx, focalPts, fill, baseSeed + 888, {
+      roughness: roughness * 0.85,
+      deckleWidth: deckle * 1.15,
+      shadowBlur: scaleRef * 0.044,
+      glowColor: 'rgba(245, 166, 75, 0.76)',
+      glowBlur: scaleRef * 0.04,
+      curledCorner: showCurledCorner && !previewScene,
     });
-  }
-
-  // 4. Optional subtle dimming for Soundscape view
-  if (dimAmount > 0) {
-    ctx.fillStyle = `rgba(14, 17, 22, ${dimAmount})`;
-    ctx.fillRect(0, 0, width, height);
-  }
-
-  // 5. Soundscape Audio-Reactive Concentric Rings (matches Desktop Ref C & Mobile Ref C)
-  if (showSoundRings) {
-    const ringCx = isPortrait ? width * 0.5 : fx;
-    const ringCy = isPortrait ? height * 0.32 : fy + fh * 0.08;
-    const pulse = 1 + audioAmplitude * 0.16 + Math.sin(timeSec * 1.4) * 0.025;
-    const spread = 0.84 + atmosphereX * 0.34;
-    const glowIntensity = 0.65 + atmosphereY * 0.35;
-
-    const ringRadii = [0.028, 0.068, 0.118, 0.172, 0.23].map(
-      (r, idx) => scaleRef * r * spread * (idx === 0 ? pulse : 1 + (pulse - 1) * (1 - idx * 0.12))
-    );
-
-    ctx.save();
-    ringRadii.forEach((radius, idx) => {
-      const alpha = Math.max(0.14, (0.95 - idx * 0.19) * glowIntensity);
-      ctx.beginPath();
-      ctx.arc(ringCx, ringCy, radius, 0, Math.PI * 2);
-      ctx.strokeStyle =
-        idx < 2
-          ? `rgba(255, 232, 194, ${alpha})`
-          : `rgba(242, 180, 99, ${alpha * 0.9})`;
-      ctx.lineWidth = idx < 2 ? 2.4 : 1.6;
-      ctx.shadowColor = 'rgba(242, 180, 99, 0.85)';
-      ctx.shadowBlur = idx < 2 ? 18 : 12;
-      ctx.stroke();
-    });
-
-    // Soft center halo
-    const centerHalo = ctx.createRadialGradient(
-      ringCx,
-      ringCy,
-      0,
-      ringCx,
-      ringCy,
-      ringRadii[2] * 1.2
-    );
-    centerHalo.addColorStop(0, `rgba(255, 234, 196, ${0.22 * glowIntensity})`);
-    centerHalo.addColorStop(0.5, `rgba(242, 180, 99, ${0.1 * glowIntensity})`);
-    centerHalo.addColorStop(1, 'rgba(242, 180, 99, 0)');
-    ctx.fillStyle = centerHalo;
-    ctx.beginPath();
-    ctx.arc(ringCx, ringCy, ringRadii[2] * 1.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  // 6. Subtle global cotton paper grain pass
-  const grain = getPaperGrainTile();
-  if (grain) {
-    const pattern = ctx.createPattern(grain, 'repeat');
-    if (pattern) {
-      ctx.save();
-      ctx.globalAlpha = 0.45;
-      ctx.fillStyle = pattern;
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
-    }
   }
 }
 
+/**
+ * Renders a Personal Visual Diary framed piece (Figure 3):
+ * Selected hand-painted scene mounted on V2 deep-indigo & burnt-amber torn-paper backing.
+ */
+export function renderDiaryArtworkCard(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  sceneId: SceneId,
+  seed: number
+) {
+  const scaleRef = Math.min(width, height);
+  const roughness = Math.max(3.5, scaleRef * 0.015);
+  const deckle = Math.max(3.5, scaleRef * 0.013);
+
+  ctx.clearRect(0, 0, width, height);
+
+  // Deep indigo & burnt amber torn-paper backing matching Figure 3
+  paintTextureFill(ctx, 'indigo', { x: 0, y: 0, w: width, h: height }, seed + 13);
+
+  drawTornFragment(
+    ctx,
+    [
+      { x: width * 0.72, y: -height * 0.04 },
+      { x: width * 1.05, y: -height * 0.04 },
+      { x: width * 1.05, y: height * 0.72 },
+      { x: width * 0.76, y: height * 0.68 },
+    ],
+    { kind: 'texture', texture: 'amber' },
+    seed + 31,
+    { roughness, deckleWidth: deckle, shadowBlur: scaleRef * 0.03 }
+  );
+
+  drawTornFragment(
+    ctx,
+    [
+      { x: -width * 0.04, y: height * 0.56 },
+      { x: width * 0.24, y: height * 0.62 },
+      { x: width * 0.22, y: height * 1.05 },
+      { x: -width * 0.04, y: height * 1.05 },
+    ],
+    { kind: 'texture', texture: 'amber' },
+    seed + 47,
+    { roughness, deckleWidth: deckle, shadowBlur: scaleRef * 0.028 }
+  );
+
+  // Centered collected hand-painted scene with crisp torn deckle edges
+  const padX = width * 0.14;
+  const padY = height * 0.03;
+  const meta = SCENE_META[sceneId];
+  const fill =
+    meta?.kind === 'torn_paper_bridge'
+      ? ({ kind: 'texture', texture: meta.textureFallback } as const)
+      : ({ kind: 'scene', sceneId } as const);
+
+  drawTornFragment(
+    ctx,
+    [
+      { x: padX, y: padY },
+      { x: width - padX, y: padY + height * 0.01 },
+      { x: width - padX * 0.94, y: height - padY },
+      { x: padX * 1.04, y: height - padY },
+    ],
+    fill,
+    seed + 99,
+    {
+      roughness: roughness * 0.95,
+      deckleWidth: deckle * 1.25,
+      shadowBlur: scaleRef * 0.042,
+    }
+  );
+}
+
 export async function renderKeepsakeBlob(params: {
-  patches: CanvasPatch[];
-  memorySeed?: number;
-  stageCount?: number;
+  sceneId: SceneId;
+  seed?: number;
   cityTrail: string[];
   artistCredit: string;
   caption?: string;
   mode: 'wallpaper' | 'story';
 }): Promise<Blob> {
+  await loadSceneImageAsync(params.sceneId);
+
   const width = 1080;
   const height = 1920;
   const canvas = document.createElement('canvas');
@@ -663,31 +853,25 @@ export async function renderKeepsakeBlob(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D context unavailable');
 
-  renderTornPaperCollage(ctx, width, height, {
-    patches: params.patches,
-    memorySeed: params.memorySeed,
-    stageCount: params.stageCount,
-  });
+  renderDiaryArtworkCard(ctx, width, height, params.sceneId, params.seed ?? 417);
 
   // Subtle bottom gradient vignette for crisp watermark readability
-  const vig = ctx.createLinearGradient(0, height * 0.68, 0, height);
+  const vig = ctx.createLinearGradient(0, height * 0.66, 0, height);
   vig.addColorStop(0, 'rgba(12, 16, 22, 0)');
-  vig.addColorStop(0.65, 'rgba(12, 16, 22, 0.42)');
-  vig.addColorStop(1, 'rgba(12, 16, 22, 0.78)');
+  vig.addColorStop(0.65, 'rgba(12, 16, 22, 0.48)');
+  vig.addColorStop(1, 'rgba(12, 16, 22, 0.84)');
   ctx.fillStyle = vig;
-  ctx.fillRect(0, height * 0.68, width, height * 0.32);
+  ctx.fillRect(0, height * 0.66, width, height * 0.34);
 
   ctx.textAlign = 'center';
 
-  // Story Card mode includes editorial serif anonymous caption
   if (params.mode === 'story' && params.caption) {
     ctx.save();
     ctx.font = '400 54px Georgia, "Newsreader", "Times New Roman", serif';
     ctx.fillStyle = 'rgba(252, 248, 240, 0.96)';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
     ctx.shadowBlur = 24;
 
-    // Simple two-line wrap for poetic captions
     const words = params.caption.split(' ');
     const lines: string[] = [];
     let current = '';
@@ -702,26 +886,25 @@ export async function renderKeepsakeBlob(params: {
     }
     if (current) lines.push(current);
 
-    const startY = height * 0.62 - (lines.length - 1) * 36;
+    const startY = height * 0.76 - (lines.length - 1) * 36;
     lines.forEach((line, idx) => {
       ctx.fillText(line, width / 2, startY + idx * 72);
     });
     ctx.restore();
   }
 
-  // Delicate bottom watermark matching Mobile Ref C
   const trailLabel = `Evolved in ${params.cityTrail.slice(0, 3).join(' · ')}`;
   const shortArtist = params.artistCredit.split('—')[0].trim();
 
   ctx.save();
   ctx.font = '500 32px Inter, system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = 'rgba(248, 244, 236, 0.92)';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+  ctx.fillStyle = 'rgba(248, 244, 236, 0.94)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
   ctx.shadowBlur = 10;
   ctx.fillText(trailLabel, width / 2, height - 126);
 
   ctx.font = '400 28px Inter, system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = 'rgba(232, 226, 216, 0.78)';
+  ctx.fillStyle = 'rgba(232, 226, 216, 0.8)';
   ctx.fillText(shortArtist, width / 2, height - 80);
   ctx.restore();
 

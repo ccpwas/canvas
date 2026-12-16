@@ -3,30 +3,42 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  ArrowLeft,
   Check,
   Download,
   Eye,
+  Globe,
   HeartHandshake,
   Lock,
   Pause,
-  Volume2,
   X,
 } from 'lucide-react';
 import { TornPaperCanvas } from './TornPaperCanvas';
+import { MiniWaveformIcon } from './WaveformIcon';
 import { audioEngine } from '@/lib/audioEngine';
-import { CanvasPatch, DiaryMemory, StemMix, TrialState } from '@/lib/types';
+import {
+  assetPath,
+  CanvasPatch,
+  DiaryMemory,
+  DiaryViewMode,
+  SCENE_META,
+  StemMix,
+  TrialState,
+} from '@/lib/types';
 
 interface VisualDiaryViewProps {
   patches: CanvasPatch[];
   memories: DiaryMemory[];
   selectedMemoryId: string;
+  diaryViewMode: DiaryViewMode;
   trialState: TrialState;
   trialDay: number;
   privacyShield: boolean;
+  onChangeViewMode: (mode: DiaryViewMode) => void;
   onSelectMemory: (id: string) => void;
   onUpdatePrivateNote: (id: string, note: string) => void;
   onTogglePrivacyShield: () => void;
-  onOpenExport: (memory: DiaryMemory, stageCount: number) => void;
+  onOpenExport: (memory: DiaryMemory) => void;
   onUnlockDiary: () => void;
   onApplyEvolutionMix: (mix: StemMix) => void;
 }
@@ -35,9 +47,11 @@ export function VisualDiaryView({
   patches,
   memories,
   selectedMemoryId,
+  diaryViewMode,
   trialState,
   trialDay,
   privacyShield,
+  onChangeViewMode,
   onSelectMemory,
   onUpdatePrivateNote,
   onTogglePrivacyShield,
@@ -49,14 +63,12 @@ export function VisualDiaryView({
     memories.find((m) => m.id === selectedMemoryId) ?? memories[0];
 
   const [evolutionIdx, setEvolutionIdx] = useState<number>(
-    Math.min(patches.length - 1, activeMemory?.evolutionStageIndex ?? patches.length - 1)
+    Math.min(patches.length - 1, activeMemory?.evolutionStageIndex ?? 2)
   );
-  const [isNoteBlurred, setIsNoteBlurred] = useState<boolean>(false);
   const [isPlayingMemory, setIsPlayingMemory] = useState<boolean>(false);
   const [paywallModalOpen, setPaywallModalOpen] = useState<boolean>(false);
   const [selectedPlan, setSelectedPlan] = useState<'annual' | 'monthly'>('annual');
 
-  // Sync evolution slider when switching selected memory
   useEffect(() => {
     if (!activeMemory) return;
     setEvolutionIdx(
@@ -64,22 +76,16 @@ export function VisualDiaryView({
     );
   }, [activeMemory, patches.length]);
 
-  // Privacy Shield: blur private note on tab switch (visibilitychange)
+  // Privacy Shield: auto-enable blur if user switches tabs while shield is on
   useEffect(() => {
     const handleVisibility = () => {
-      if (document.hidden && privacyShield) {
-        setIsNoteBlurred(true);
+      if (document.hidden && !privacyShield) {
+        // Respect explicit toggle; if already on, it remains blurred
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
   }, [privacyShield]);
-
-  const handlePrivacyToggle = () => {
-    const next = !privacyShield;
-    onTogglePrivacyShield();
-    setIsNoteBlurred(next);
-  };
 
   const handleScrub = (idx: number) => {
     setEvolutionIdx(idx);
@@ -104,17 +110,15 @@ export function VisualDiaryView({
     }
   };
 
-  // Milestone labels (HK, Tokyo, London, Now or dynamic from patches)
   const milestones = patches.slice(0, 6);
   const clampedIdx = Math.max(0, Math.min(milestones.length - 1, evolutionIdx));
   const progressPct =
     milestones.length > 1 ? (clampedIdx / (milestones.length - 1)) * 100 : 100;
 
-  // State 3B — Day 8+ Vaulted Paywall (Matches Mobile Ref B Right & Desktop 3-col)
+  // State 3B — Day 8+ Safely Archived Vaulted Paywall
   if (trialState === 'vaulted') {
     return (
-      <section className="relative min-h-[100dvh] w-full bg-[#14171B] text-white overflow-x-hidden pt-24 pb-32 px-5 md:px-10">
-        {/* Subtle studio corner ambient glows */}
+      <section className="relative min-h-[100dvh] w-full bg-[#14171B] text-white overflow-x-hidden pt-24 pb-36 px-5 md:px-10">
         <div className="pointer-events-none fixed inset-0 overflow-hidden">
           <div className="absolute -top-24 -right-24 w-[420px] h-[420px] rounded-full bg-[#DF8A2E]/12 blur-[120px]" />
           <div className="absolute -bottom-24 -left-24 w-[420px] h-[420px] rounded-full bg-[#223B6E]/18 blur-[120px]" />
@@ -128,38 +132,43 @@ export function VisualDiaryView({
             <p className="text-[14px] text-white/55 mt-1">Safely Archived</p>
           </div>
 
-          {/* 3-col Desktop / 2-col Mobile softly blurred memory vault */}
           <div className="grid grid-cols-2 md:grid-cols-3 gap-4 md:gap-5">
-            {memories.slice(0, 6).map((mem) => (
-              <div
-                key={mem.id}
-                className="relative aspect-square rounded-[22px] overflow-hidden border border-white/12 bg-[#1A1D21]"
-              >
-                <div className="w-full h-full blur-[5px] scale-105 opacity-75">
-                  <TornPaperCanvas
-                    patches={patches}
-                    stageCount={mem.evolutionStageIndex + 1}
-                    memorySeed={mem.seed}
-                  />
-                </div>
-                <div className="absolute inset-0 bg-[#14171B]/35 backdrop-blur-[3px] flex items-center justify-center">
-                  <div className="w-11 h-11 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white/85 shadow-lg">
-                    <Lock className="w-5 h-5" />
+            {memories.slice(0, 6).map((mem) => {
+              const imgPath = SCENE_META[mem.sceneId]?.imagePath;
+              return (
+                <div
+                  key={mem.id}
+                  className="relative aspect-[4/3] rounded-[22px] overflow-hidden border border-white/12 bg-[#1A1D21]"
+                >
+                  <div className="w-full h-full blur-[10px] scale-105 opacity-75">
+                    {imgPath ? (
+                      <img
+                        src={assetPath(imgPath)}
+                        alt={mem.title}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-[#B87333]" />
+                    )}
+                  </div>
+                  <div className="absolute inset-0 bg-[#14171B]/35 backdrop-blur-[3px] flex items-center justify-center">
+                    <div className="w-11 h-11 rounded-full bg-white/10 border border-white/20 flex items-center justify-center text-white/85 shadow-lg">
+                      <Lock className="w-5 h-5" />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
-          {/* Floating Frosted Dark Glass Paywall Card / Sheet */}
           <div className="fixed bottom-5 md:bottom-7 left-4 right-4 z-30 flex justify-center pointer-events-none">
-            <div className="pointer-events-auto w-full max-w-[460px] rounded-[28px] bg-[#1B1D21]/84 backdrop-blur-2xl border border-white/18 shadow-[0_24px_80px_rgba(0,0,0,0.78)] p-5 md:p-6 text-center">
+            <div className="pointer-events-auto w-full max-w-[460px] rounded-[28px] bg-[#1B1D21]/86 backdrop-blur-2xl border border-white/18 shadow-[0_24px_80px_rgba(0,0,0,0.78)] p-5 md:p-6 text-center">
               <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-3.5 md:hidden" />
               <h2 className="text-[20px] md:text-[22px] font-semibold tracking-tight text-white">
                 Keep your living memories
               </h2>
               <p className="text-[13.5px] text-white/65 mt-1.5 mb-5">
-                Unlock full timeline, live evolution &amp; private notes
+                Unlock full timeline, World Canvas evolution &amp; private notes
               </p>
               <button
                 id="unlock-visual-diary-cta"
@@ -173,7 +182,6 @@ export function VisualDiaryView({
           </div>
         </div>
 
-        {/* Refined Subscription & Social Impact Modal */}
         <AnimatePresence>
           {paywallModalOpen && (
             <motion.div
@@ -213,13 +221,13 @@ export function VisualDiaryView({
                     onClick={() => setSelectedPlan('annual')}
                     className={`rounded-[18px] p-4 text-left border transition-all cursor-pointer ${
                       selectedPlan === 'annual'
-                        ? 'bg-[#2A2622]/70 border-[#F2B463]/85 shadow-[0_0_20px_rgba(242,180,99,0.22)]'
+                        ? 'bg-[#2A2622]/70 border-[#F5A64B]/85 shadow-[0_0_20px_rgba(245,166,75,0.22)]'
                         : 'bg-white/5 border-white/12 hover:bg-white/8'
                     }`}
                   >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-medium text-[#F2B463]">Annual</span>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F2B463]/15 text-[#F2B463]">
+                      <span className="text-xs font-medium text-[#F5A64B]">Annual</span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F5A64B]/15 text-[#F5A64B]">
                         Save 35%
                       </span>
                     </div>
@@ -234,7 +242,7 @@ export function VisualDiaryView({
                     onClick={() => setSelectedPlan('monthly')}
                     className={`rounded-[18px] p-4 text-left border transition-all cursor-pointer ${
                       selectedPlan === 'monthly'
-                        ? 'bg-[#2A2622]/70 border-[#F2B463]/85 shadow-[0_0_20px_rgba(242,180,99,0.22)]'
+                        ? 'bg-[#2A2622]/70 border-[#F5A64B]/85 shadow-[0_0_20px_rgba(245,166,75,0.22)]'
                         : 'bg-white/5 border-white/12 hover:bg-white/8'
                     }`}
                   >
@@ -246,9 +254,8 @@ export function VisualDiaryView({
                   </button>
                 </div>
 
-                {/* Social Impact Royalty Transparency Box */}
                 <div className="mt-4 rounded-[16px] bg-white/5 border border-white/10 p-3.5 flex items-start gap-3">
-                  <HeartHandshake className="w-4 h-4 text-[#F2B463] shrink-0 mt-0.5" />
+                  <HeartHandshake className="w-4 h-4 text-[#F5A64B] shrink-0 mt-0.5" />
                   <p className="text-[12px] leading-relaxed text-white/70">
                     <span className="text-white font-medium">
                       Impact-Weighted Royalties:
@@ -260,12 +267,12 @@ export function VisualDiaryView({
 
                 <ul className="mt-4 space-y-2 text-[12.5px] text-white/75">
                   <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-[#F2B463]" />
-                    Unlimited Living Visual Diary archive &amp; global evolution replay
+                    <Check className="w-3.5 h-3.5 text-[#F5A64B]" />
+                    Unlimited Living Visual Diary archive &amp; World Canvas replay
                   </li>
                   <li className="flex items-center gap-2">
-                    <Check className="w-3.5 h-3.5 text-[#F2B463]" />
-                    Encrypted private notes with automatic Privacy Shield
+                    <Check className="w-3.5 h-3.5 text-[#F5A64B]" />
+                    Private notes with instant Privacy Shield blur
                   </li>
                 </ul>
 
@@ -288,43 +295,177 @@ export function VisualDiaryView({
     );
   }
 
-  // State 3A — Active 7-Day Trial / Unlocked (Exact Match to Desktop Ref B & Mobile Ref B Left)
+  // =========================================================================
+  // MODE B: WORLD CANVAS (Add-On Evolution View Mode — Exact Match to Figure 4)
+  // =========================================================================
+  if (diaryViewMode === 'WORLD_CANVAS') {
+    const activeMilestonePatch = milestones[clampedIdx] ?? patches[patches.length - 1];
+    const worldCaption =
+      activeMilestonePatch?.note || activeMemory?.caption || '3AM, still trying to catch my breath';
+
+    return (
+      <section
+        id="world-canvas-mode"
+        className="relative w-full h-[100dvh] overflow-hidden select-none bg-[#14171B]"
+      >
+        {/* Full-Bleed Hybrid Global Canvas Surrounding User's Anchored Piece */}
+        <div className="absolute inset-0">
+          <TornPaperCanvas
+            mode="hybrid"
+            patches={patches}
+            stageCount={clampedIdx + 1}
+            focalSceneOverride={activeMemory?.sceneId ?? 'window-sea'}
+            showCurledCorner
+          />
+        </div>
+
+        {/* Top Overlay Row: Back to My Diary (left) + World Canvas mode indicator (right) */}
+        <div className="fixed top-[66px] md:top-[84px] left-4 right-4 md:left-7 md:right-7 z-30 flex items-center justify-between pointer-events-none">
+          <button
+            id="back-to-my-diary"
+            type="button"
+            onClick={() => onChangeViewMode('PERSONAL')}
+            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#141820]/74 hover:bg-[#141820]/90 backdrop-blur-2xl border border-white/18 text-white text-[12.5px] md:text-[13.5px] font-medium shadow-[0_12px_36px_rgba(0,0,0,0.5)] transition-all cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to My Diary</span>
+          </button>
+
+          <div
+            id="world-canvas-badge"
+            className="pointer-events-auto inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#141820]/74 backdrop-blur-2xl border border-white/18 text-white/92 text-[12.5px] md:text-[13.5px] font-medium shadow-[0_12px_36px_rgba(0,0,0,0.5)]"
+          >
+            <Globe className="w-3.5 h-3.5 text-[#F5A64B]" />
+            <span>World Canvas</span>
+          </div>
+        </div>
+
+        {/* Anchored Tag: "Your Piece · Oct 12" Over Top-Right of User's Highlighted Piece */}
+        <div className="pointer-events-none fixed left-[42%] top-[17%] md:left-[31.5%] md:top-[26%] z-20">
+          <span
+            id="world-your-piece-tag"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#141820]/82 backdrop-blur-xl border border-[#F5A64B]/55 text-[11.5px] md:text-[12px] font-medium text-[#FAF6EE] shadow-[0_8px_28px_rgba(0,0,0,0.55)] whitespace-nowrap"
+          >
+            Your Piece · {activeMemory?.dateLabel ?? 'Oct 12'}
+          </span>
+        </div>
+
+        {/* Center Dark Indigo Patch Editorial Caption */}
+        <div className="pointer-events-none absolute left-[10%] right-[10%] top-[51%] h-[12%] md:left-[38.5%] md:right-auto md:top-[38.5%] md:w-[26%] md:h-[23%] flex items-center justify-center z-10 px-3 text-center">
+          <AnimatePresence mode="wait">
+            <motion.p
+              key={worldCaption}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.3 }}
+              className="font-serif text-[19px] sm:text-[22px] md:text-[26px] lg:text-[30px] leading-[1.24] text-[#FAF6EE] drop-shadow-[0_2px_14px_rgba(0,0,0,0.6)]"
+            >
+              {worldCaption}
+            </motion.p>
+          </AnimatePresence>
+        </div>
+
+        {/* Bottom-Center Floating Dock: Live Canvas Evolution Timeline Scrubber (Figure 4) */}
+        <div className="fixed bottom-5 md:bottom-7 left-4 right-4 z-30 flex justify-center pointer-events-none">
+          <div className="pointer-events-auto w-full max-w-[540px] rounded-[22px] bg-[#141820]/78 backdrop-blur-2xl border border-white/16 px-6 py-4 shadow-[0_20px_60px_rgba(0,0,0,0.65)]">
+            <div className="text-center mb-3.5">
+              <span className="text-[13px] text-white/85 font-medium tracking-tight">
+                Live Canvas Evolution
+              </span>
+            </div>
+
+            <div className="relative pt-1 pb-6">
+              <div className="h-[2.5px] w-full rounded-full bg-white/18 relative">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#E89A3C] via-[#F5A64B] to-[#FFE2B4] transition-all duration-200"
+                  style={{
+                    width: `${progressPct}%`,
+                    boxShadow: '0 0 12px rgba(245, 166, 75, 0.72)',
+                  }}
+                />
+              </div>
+
+              <div className="absolute inset-x-0 top-0 flex items-center justify-between">
+                {milestones.map((patch, idx) => {
+                  const reached = idx <= clampedIdx;
+                  const isCurrent = idx === clampedIdx;
+                  return (
+                    <button
+                      key={patch.id}
+                      id={`world-milestone-${idx}`}
+                      type="button"
+                      onClick={() => handleScrub(idx)}
+                      className="group flex flex-col items-center cursor-pointer focus:outline-none"
+                    >
+                      <span
+                        className={`w-3.5 h-3.5 rounded-full transition-all ${
+                          isCurrent
+                            ? 'bg-[#FFE4BA] ring-4 ring-[#F5A64B]/40 shadow-[0_0_16px_#F5A64B] scale-110'
+                            : reached
+                            ? 'bg-[#F5A64B] shadow-[0_0_8px_rgba(245,166,75,0.6)]'
+                            : 'bg-white/35 group-hover:bg-white/60'
+                        }`}
+                      />
+                      <span
+                        className={`mt-2.5 text-[11.5px] md:text-[12px] transition-colors ${
+                          isCurrent
+                            ? 'text-white font-medium'
+                            : 'text-white/55 group-hover:text-white/85'
+                        }`}
+                      >
+                        {patch.city}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // =========================================================================
+  // MODE A: MY VISUAL DIARY (Default Personal Sanctuary — Exact Match to Figure 3)
+  // =========================================================================
   return (
     <section className="relative min-h-[100dvh] w-full bg-[#14171B] text-white overflow-x-hidden pt-20 md:pt-24 pb-12 px-4 md:px-8">
-      {/* Studio Ambient Corner Glows matching Desktop Ref B */}
+      {/* Studio Ambient Corner Glows */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -top-24 -right-16 w-[460px] h-[460px] rounded-full bg-[#DF8A2E]/14 blur-[130px]" />
-        <div className="absolute -bottom-24 -left-16 w-[460px] h-[460px] rounded-full bg-[#DF8A2E]/10 blur-[130px]" />
-        <div className="absolute top-1/3 left-1/4 w-[380px] h-[380px] rounded-full bg-[#152A54]/22 blur-[130px]" />
+        <div className="absolute -top-24 -right-16 w-[460px] h-[460px] rounded-full bg-[#DF8A2E]/12 blur-[130px]" />
+        <div className="absolute -bottom-24 -left-16 w-[460px] h-[460px] rounded-full bg-[#152A54]/20 blur-[130px]" />
       </div>
 
       <div className="relative z-10 max-w-[1160px] mx-auto">
         {/* Header Row */}
-        <div className="flex items-center justify-between gap-2 mb-5 md:mb-6">
-          <div className="flex items-center gap-2 md:gap-3 min-w-0">
-            <h1 className="text-[18px] sm:text-[22px] md:text-[28px] font-semibold tracking-tight text-white whitespace-nowrap">
+        <div className="flex items-center justify-between gap-2 mb-5 md:mb-7">
+          <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+            <h1 className="text-[20px] sm:text-[24px] md:text-[28px] font-semibold tracking-tight text-white whitespace-nowrap">
               Visual Diary
             </h1>
-            <span className="px-2.5 py-0.5 md:px-3 md:py-1 rounded-full bg-white/8 border border-white/14 text-[10.5px] md:text-[12.5px] text-white/75 font-medium whitespace-nowrap">
+            <span className="px-2.5 py-0.5 md:px-3 md:py-1 rounded-full bg-white/8 border border-white/14 text-[11px] md:text-[12.5px] text-white/75 font-medium whitespace-nowrap">
               {trialState === 'unlocked' ? 'Pro Unlocked' : `Day ${trialDay} of 7`}
             </span>
           </div>
 
-          {/* Interactive Privacy Shield Pill */}
+          {/* Interactive Privacy Shield Pill (Blurs BOTH Private Note & Collected Artwork) */}
           <button
             id="privacy-shield-toggle"
             type="button"
-            onClick={handlePrivacyToggle}
-            className="inline-flex items-center gap-1.5 md:gap-2.5 px-2.5 py-1 md:px-4 md:py-2 rounded-full bg-[#1B1D21]/70 backdrop-blur-xl border border-white/15 hover:border-white/25 transition-colors cursor-pointer shrink-0"
+            onClick={onTogglePrivacyShield}
+            aria-pressed={privacyShield}
+            className="inline-flex items-center gap-2 md:gap-2.5 px-3 py-1.5 md:px-4 md:py-2 rounded-full bg-[#1B1D21]/72 backdrop-blur-xl border border-white/15 hover:border-white/25 transition-colors cursor-pointer shrink-0"
           >
-            <Lock className="w-3 h-3 md:w-3.5 md:h-3.5 text-white/70 shrink-0" />
-            <span className="text-[11px] md:text-[13px] text-white/85 font-medium whitespace-nowrap">
+            <Lock className="w-3.5 h-3.5 text-white/70 shrink-0" />
+            <span className="text-[11.5px] md:text-[13px] text-white/88 font-medium whitespace-nowrap">
               Privacy Shield
             </span>
             <span
               className={`relative inline-flex w-8 h-4 md:w-9 md:h-5 rounded-full transition-colors duration-200 shrink-0 ${
                 privacyShield
-                  ? 'bg-gradient-to-r from-[#DF8A2E] to-[#F2B463]'
+                  ? 'bg-gradient-to-r from-[#E89A3C] to-[#F5A64B]'
                   : 'bg-white/20'
               }`}
             >
@@ -339,133 +480,116 @@ export function VisualDiaryView({
           </button>
         </div>
 
-        {/* Desktop 2-Column Gallery (~60% Left / ~40% Right) — Mobile Single Column */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 items-start">
+        {/* Desktop 2-Column Gallery (~58% Left / ~42% Right) — NO evolution timeline here! */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 md:gap-6 items-stretch">
           {/* LEFT COLUMN (7/12 ~ 58.3%) */}
-          <div className="md:col-span-7 flex flex-col gap-5">
-            {/* Large Rounded Framed Collage Artwork Card */}
-            <div className="relative w-full aspect-[4/5] md:aspect-[16/10] rounded-[24px] overflow-hidden border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.55)] bg-[#1A1D21]">
-              <TornPaperCanvas
-                patches={patches}
-                stageCount={clampedIdx + 1}
-                memorySeed={activeMemory?.seed}
-              />
-
-              {/* Overlaid Bottom-Right Translucent Glass Pills */}
-              <div className="absolute right-4 bottom-4 flex items-center gap-2.5">
-                <button
-                  id="diary-play-sound"
-                  type="button"
-                  onClick={handleTogglePlaySound}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1B1D21]/65 hover:bg-[#1B1D21]/82 backdrop-blur-xl border border-white/20 text-white text-[12.5px] md:text-[13px] font-medium transition-all cursor-pointer"
-                >
-                  {isPlayingMemory ? (
-                    <Pause className="w-3.5 h-3.5 text-[#F2B463]" />
-                  ) : (
-                    <Volume2 className="w-3.5 h-3.5 text-white/85" />
-                  )}
-                  <span>{isPlayingMemory ? 'Pause Sound' : 'Play Sound'}</span>
-                </button>
-
-                <button
-                  id="diary-export-keepsake"
-                  type="button"
-                  onClick={() => onOpenExport(activeMemory, clampedIdx + 1)}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1B1D21]/65 hover:bg-[#1B1D21]/82 backdrop-blur-xl border border-white/20 text-white text-[12.5px] md:text-[13px] font-medium transition-all cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 text-white/85" />
-                  <span>Export Keepsake</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Mobile-only Private Note positioned right below artwork (matches Mobile Ref B Left) */}
-            <div className="md:hidden">
-              <PrivateNoteCard
-                dateLabel={activeMemory?.dateLabel ?? 'Oct 12'}
-                value={activeMemory?.privateNote ?? ''}
-                isBlurred={privacyShield && isNoteBlurred}
-                onReveal={() => setIsNoteBlurred(false)}
-                onChange={(val) => onUpdatePrivateNote(activeMemory.id, val)}
-              />
-            </div>
-
-            {/* Live Canvas Evolution Timeline Scrubber */}
-            <div className="rounded-[22px] bg-[#1B1D21]/65 backdrop-blur-2xl border border-white/14 px-5 py-4 md:px-6 md:py-5 shadow-[0_16px_45px_rgba(0,0,0,0.4)]">
-              <div className="flex items-center justify-between mb-4">
-                <span className="text-[13px] md:text-[13.5px] text-white/75 font-medium">
-                  Live Canvas Evolution
-                </span>
-                <span className="text-[11.5px] text-[#F2B463]">
-                  {milestones[clampedIdx]?.city ?? 'Now'}
-                </span>
+          <div className="md:col-span-7 flex flex-col">
+            <div className="relative w-full aspect-[4/4.4] md:aspect-[4/3.65] rounded-[24px] overflow-hidden border border-white/15 shadow-[0_24px_70px_rgba(0,0,0,0.55)] bg-[#1A1D21]">
+              <div
+                className={`w-full h-full transition-all duration-300 ${
+                  privacyShield ? 'blur-[14px] scale-105' : ''
+                }`}
+              >
+                <TornPaperCanvas
+                  mode="diary-card"
+                  diarySceneId={activeMemory?.sceneId ?? 'window-sea'}
+                  diarySeed={activeMemory?.seed ?? 417}
+                />
               </div>
 
-              <div className="relative pt-1 pb-6">
-                {/* Base Line */}
-                <div className="h-[2.5px] w-full rounded-full bg-white/15 relative">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#DF8A2E] via-[#F2B463] to-[#FFE2B4] transition-all duration-200"
-                    style={{
-                      width: `${progressPct}%`,
-                      boxShadow: '0 0 12px rgba(242, 180, 99, 0.7)',
-                    }}
-                  />
+              {privacyShield && (
+                <button
+                  type="button"
+                  onClick={onTogglePrivacyShield}
+                  className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-[#14171B]/35 backdrop-blur-xs text-white/90 cursor-pointer"
+                >
+                  <div className="w-11 h-11 rounded-full bg-[#141820]/80 border border-white/20 flex items-center justify-center">
+                    <Eye className="w-5 h-5 text-[#F5A64B]" />
+                  </div>
+                  <span className="text-xs font-medium px-3 py-1 rounded-full bg-[#141820]/80 border border-white/15">
+                    Protected by Privacy Shield · Tap to reveal
+                  </span>
+                </button>
+              )}
+
+              {/* Bottom Overlay Bar with 3 Glass Pills (Exact Match to Figure 3) */}
+              <div className="absolute inset-x-3.5 bottom-3.5 md:inset-x-4 md:bottom-4 z-20 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    id="diary-play-sound"
+                    type="button"
+                    onClick={handleTogglePlaySound}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/70 hover:bg-[#141820]/88 backdrop-blur-xl border border-white/20 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
+                  >
+                    {isPlayingMemory ? (
+                      <Pause className="w-3.5 h-3.5 text-[#F5A64B]" />
+                    ) : (
+                      <MiniWaveformIcon active={false} />
+                    )}
+                    <span>{isPlayingMemory ? 'Pause Sound' : 'Play Sound'}</span>
+                  </button>
+
+                  <button
+                    id="diary-export-keepsake"
+                    type="button"
+                    onClick={() => onOpenExport(activeMemory)}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/70 hover:bg-[#141820]/88 backdrop-blur-xl border border-white/20 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-white/85" />
+                    <span>Export Keepsake</span>
+                  </button>
                 </div>
 
-                {/* Milestone Dots */}
-                <div className="absolute inset-x-0 top-0 flex items-center justify-between">
-                  {milestones.map((patch, idx) => {
-                    const reached = idx <= clampedIdx;
-                    const isCurrent = idx === clampedIdx;
-                    return (
-                      <button
-                        key={patch.id}
-                        type="button"
-                        onClick={() => handleScrub(idx)}
-                        className="group flex flex-col items-center cursor-pointer focus:outline-none"
-                      >
-                        <span
-                          className={`w-3.5 h-3.5 rounded-full transition-all ${
-                            isCurrent
-                              ? 'bg-[#FFE4BA] ring-4 ring-[#F2B463]/35 shadow-[0_0_16px_#F2B463] scale-110'
-                              : reached
-                              ? 'bg-[#F2B463] shadow-[0_0_8px_rgba(242,180,99,0.6)]'
-                              : 'bg-white/30 group-hover:bg-white/55'
-                          }`}
-                        />
-                        <span
-                          className={`mt-2.5 text-[11.5px] md:text-[12px] transition-colors ${
-                            isCurrent
-                              ? 'text-white font-medium'
-                              : 'text-white/55 group-hover:text-white/80'
-                          }`}
-                        >
-                          {patch.city}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                {/* Dedicated Add-On View Mode Trigger: World Canvas (Figure 3 -> Figure 4) */}
+                <button
+                  id="diary-world-canvas-btn"
+                  type="button"
+                  onClick={() => onChangeViewMode('WORLD_CANVAS')}
+                  className="inline-flex items-center gap-2 px-3.5 py-2 md:px-4 rounded-full bg-[#141820]/74 hover:bg-[#141820]/92 backdrop-blur-xl border border-white/22 hover:border-[#F5A64B]/60 text-white text-[12px] md:text-[13px] font-medium transition-all cursor-pointer"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[#F5A64B]" />
+                  <span>World Canvas</span>
+                </button>
               </div>
             </div>
           </div>
 
           {/* RIGHT COLUMN (5/12 ~ 41.7%) */}
           <div className="md:col-span-5 flex flex-col gap-5">
-            {/* Desktop Private Note Card */}
-            <div className="hidden md:block">
-              <PrivateNoteCard
-                dateLabel={activeMemory?.dateLabel ?? 'Oct 12'}
-                value={activeMemory?.privateNote ?? ''}
-                isBlurred={privacyShield && isNoteBlurred}
-                onReveal={() => setIsNoteBlurred(false)}
-                onChange={(val) => onUpdatePrivateNote(activeMemory.id, val)}
-              />
+            {/* Private Note Card */}
+            <div className="relative rounded-[22px] bg-[#1B1D21]/68 backdrop-blur-2xl border border-white/14 p-5 shadow-[0_16px_45px_rgba(0,0,0,0.4)] overflow-hidden">
+              <div className="flex items-center gap-2 text-[12.5px] text-white/55 mb-2.5">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Private Note · {activeMemory?.dateLabel ?? 'Oct 12'}</span>
+              </div>
+
+              <div className="relative">
+                <textarea
+                  id="diary-private-note-input"
+                  value={activeMemory?.privateNote ?? ''}
+                  onChange={(e) => onUpdatePrivateNote(activeMemory.id, e.target.value)}
+                  rows={2}
+                  placeholder="Write a quiet note for yourself..."
+                  className={`w-full bg-transparent text-[15.5px] md:text-[16.5px] text-white/95 placeholder:text-white/35 resize-none focus:outline-none leading-relaxed transition-all duration-300 ${
+                    privacyShield ? 'blur-[14px] select-none pointer-events-none' : ''
+                  }`}
+                />
+
+                {privacyShield && (
+                  <button
+                    type="button"
+                    onClick={onTogglePrivacyShield}
+                    className="absolute inset-0 flex items-center justify-center gap-2 rounded-xl bg-[#14171B]/55 backdrop-blur-sm border border-white/12 text-[12px] text-white/88 hover:text-white transition-colors cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5 text-[#F5A64B]" />
+                    <span>Protected by Privacy Shield · Tap to view</span>
+                  </button>
+                )}
+              </div>
             </div>
 
-            {/* Collected Memories 2x2 Grid (Desktop) / Compact Horizontal Strip (Mobile) */}
-            <div className="rounded-[24px] bg-[#1B1D21]/65 backdrop-blur-2xl border border-white/14 p-5 shadow-[0_16px_45px_rgba(0,0,0,0.4)]">
+            {/* Collected Memories 2x2 Painted Grid (Figure 3) */}
+            <div className="flex-1 rounded-[24px] bg-[#1B1D21]/68 backdrop-blur-2xl border border-white/14 p-5 shadow-[0_16px_45px_rgba(0,0,0,0.4)]">
               <div className="flex items-center justify-between mb-4">
                 <h2 className="text-[16px] md:text-[17px] font-medium text-white tracking-tight">
                   Collected Memories
@@ -475,26 +599,33 @@ export function VisualDiaryView({
                 </span>
               </div>
 
-              <div className="flex md:grid md:grid-cols-2 gap-3.5 overflow-x-auto md:overflow-y-auto md:max-h-[340px] pb-1 md:pr-1">
+              <div className="grid grid-cols-2 gap-3.5 max-h-[340px] overflow-y-auto pr-1">
                 {memories.map((mem) => {
                   const isActive = mem.id === activeMemory?.id;
+                  const imgPath = SCENE_META[mem.sceneId]?.imagePath;
                   return (
                     <button
                       key={mem.id}
                       type="button"
                       onClick={() => onSelectMemory(mem.id)}
-                      className={`relative shrink-0 w-28 h-28 md:w-full md:h-auto md:aspect-square rounded-[18px] overflow-hidden transition-all cursor-pointer ${
+                      className={`relative aspect-[4/3] rounded-[16px] overflow-hidden transition-all cursor-pointer bg-[#141820] ${
                         isActive
-                          ? 'ring-2 ring-[#F2B463] shadow-[0_0_22px_rgba(242,180,99,0.34)]'
-                          : 'ring-1 ring-white/12 opacity-80 hover:opacity-100 hover:ring-white/30'
+                          ? 'ring-2 ring-[#F5A64B] shadow-[0_0_22px_rgba(245,166,75,0.36)]'
+                          : 'ring-1 ring-white/12 opacity-85 hover:opacity-100 hover:ring-white/30'
                       }`}
                     >
-                      <TornPaperCanvas
-                        patches={patches}
-                        stageCount={mem.evolutionStageIndex + 1}
-                        memorySeed={mem.seed}
-                      />
-                      <span className="absolute left-2.5 bottom-2 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-[10px] text-white/85">
+                      {imgPath ? (
+                        <img
+                          src={assetPath(imgPath)}
+                          alt={mem.title}
+                          className={`w-full h-full object-cover transition-all duration-300 ${
+                            privacyShield ? 'blur-[10px] scale-105' : ''
+                          }`}
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-[#D89E5C] to-[#9E5C24]" />
+                      )}
+                      <span className="absolute left-2 bottom-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md text-[10px] text-white/88">
                         {mem.dateLabel}
                       </span>
                     </button>
@@ -506,51 +637,5 @@ export function VisualDiaryView({
         </div>
       </div>
     </section>
-  );
-}
-
-function PrivateNoteCard({
-  dateLabel,
-  value,
-  isBlurred,
-  onReveal,
-  onChange,
-}: {
-  dateLabel: string;
-  value: string;
-  isBlurred: boolean;
-  onReveal: () => void;
-  onChange: (next: string) => void;
-}) {
-  return (
-    <div className="relative rounded-[22px] bg-[#1B1D21]/65 backdrop-blur-2xl border border-white/14 p-5 shadow-[0_16px_45px_rgba(0,0,0,0.4)] overflow-hidden">
-      <div className="flex items-center gap-2 text-[12.5px] text-white/55 mb-2.5">
-        <Lock className="w-3.5 h-3.5" />
-        <span>Private Note · {dateLabel}</span>
-      </div>
-
-      <div className="relative">
-        <textarea
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          rows={2}
-          placeholder="Write a quiet note for yourself..."
-          className={`w-full bg-transparent text-[15.5px] md:text-[16px] text-white/95 placeholder:text-white/35 resize-none focus:outline-none leading-relaxed transition-all ${
-            isBlurred ? 'blur-md select-none pointer-events-none' : ''
-          }`}
-        />
-
-        {isBlurred && (
-          <button
-            type="button"
-            onClick={onReveal}
-            className="absolute inset-0 flex items-center justify-center gap-2 rounded-xl bg-[#14171B]/55 backdrop-blur-md border border-white/12 text-[12.5px] text-white/85 hover:text-white transition-colors cursor-pointer"
-          >
-            <Eye className="w-3.5 h-3.5 text-[#F2B463]" />
-            <span>Protected by Privacy Shield · Tap to view</span>
-          </button>
-        )}
-      </div>
-    </div>
   );
 }

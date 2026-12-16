@@ -5,14 +5,13 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Download, Share2, X } from 'lucide-react';
 import { TornPaperCanvas } from './TornPaperCanvas';
 import { renderKeepsakeBlob } from '@/lib/collageRenderer';
-import { CanvasPatch } from '@/lib/types';
+import { SceneId } from '@/lib/types';
 
 interface ExportKeepsakeModalProps {
   open: boolean;
   onClose: () => void;
-  patches: CanvasPatch[];
-  stageCount?: number;
-  memorySeed?: number;
+  sceneId: SceneId;
+  seed?: number;
   cityTrail: string[];
   artistCredit: string;
   caption?: string;
@@ -21,9 +20,8 @@ interface ExportKeepsakeModalProps {
 export function ExportKeepsakeModal({
   open,
   onClose,
-  patches,
-  stageCount,
-  memorySeed,
+  sceneId,
+  seed,
   cityTrail,
   artistCredit,
   caption,
@@ -50,9 +48,8 @@ export function ExportKeepsakeModal({
       setBusyMode('wallpaper');
       setStatusMessage(null);
       const blob = await renderKeepsakeBlob({
-        patches,
-        stageCount,
-        memorySeed,
+        sceneId,
+        seed,
         cityTrail,
         artistCredit,
         mode: 'wallpaper',
@@ -71,9 +68,8 @@ export function ExportKeepsakeModal({
       setBusyMode('story');
       setStatusMessage(null);
       const blob = await renderKeepsakeBlob({
-        patches,
-        stageCount,
-        memorySeed,
+        sceneId,
+        seed,
         cityTrail,
         artistCredit,
         caption,
@@ -120,7 +116,7 @@ export function ExportKeepsakeModal({
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ duration: 0.22 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[390px] md:max-w-[780px] rounded-[30px] bg-[#16191E]/92 backdrop-blur-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.75)] p-5 md:p-8 text-white"
+            className="relative w-full max-w-[390px] md:max-w-[780px] rounded-[30px] bg-[#16191E]/94 backdrop-blur-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.75)] p-5 md:p-8 text-white"
           >
             <button
               type="button"
@@ -132,19 +128,17 @@ export function ExportKeepsakeModal({
             </button>
 
             <div className="flex flex-col md:flex-row items-center gap-6 md:gap-9">
-              {/* 9:16 Phone Lockscreen Preview Card */}
               <div className="flex flex-col items-center shrink-0">
                 <h2 className="md:hidden text-lg font-medium tracking-tight mb-4">
                   Export Keepsake
                 </h2>
                 <div className="relative w-[228px] sm:w-[252px] aspect-[9/16] rounded-[24px] overflow-hidden border border-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.6)]">
                   <TornPaperCanvas
-                    patches={patches}
-                    stageCount={stageCount}
-                    memorySeed={memorySeed}
+                    mode="diary-card"
+                    diarySceneId={sceneId}
+                    diarySeed={seed ?? 417}
                   />
-                  {/* Delicate bottom watermark matching Mobile Ref C */}
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-14 pb-4 px-3 bg-gradient-to-t from-[#0D1015]/85 via-[#0D1015]/45 to-transparent text-center">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-14 pb-4 px-3 bg-gradient-to-t from-[#0D1015]/88 via-[#0D1015]/48 to-transparent text-center">
                     <p className="text-[11px] font-medium text-white/90 tracking-wide">
                       {trailText}
                     </p>
@@ -153,13 +147,12 @@ export function ExportKeepsakeModal({
                 </div>
               </div>
 
-              {/* Right Column Actions */}
               <div className="flex-1 w-full flex flex-col justify-center">
                 <h2 className="hidden md:block text-2xl font-medium tracking-tight mb-2">
                   Export Keepsake
                 </h2>
                 <p className="hidden md:block text-sm text-white/60 leading-relaxed mb-6">
-                  Save this living collage moment as a crisp 1080×1920 lockscreen
+                  Save your hand-painted keepsake as a crisp 1080×1920 lockscreen
                   wallpaper or shareable Story card with city evolution and
                   independent artist attribution.
                 </p>
@@ -172,7 +165,7 @@ export function ExportKeepsakeModal({
                     onClick={handleSaveWallpaper}
                     className="w-full py-3.5 px-5 rounded-full bg-white/10 hover:bg-white/16 border border-white/20 text-white text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer disabled:opacity-60"
                   >
-                    <Download className="w-4 h-4 text-[#F2B463]" />
+                    <Download className="w-4 h-4 text-[#F5A64B]" />
                     <span>
                       {busyMode === 'wallpaper'
                         ? 'Rendering 1080×1920 PNG…'
@@ -195,7 +188,7 @@ export function ExportKeepsakeModal({
                 </div>
 
                 {statusMessage && (
-                  <div className="mt-4 flex items-center gap-2 text-xs text-[#F2B463] bg-[#F2B463]/10 border border-[#F2B463]/25 rounded-xl px-3.5 py-2.5">
+                  <div className="mt-4 flex items-center gap-2 text-xs text-[#F5A64B] bg-[#F5A64B]/10 border border-[#F5A64B]/25 rounded-xl px-3.5 py-2.5">
                     <Check className="w-3.5 h-3.5 shrink-0" />
                     <span>{statusMessage}</span>
                   </div>

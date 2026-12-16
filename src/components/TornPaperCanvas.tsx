@@ -1,33 +1,38 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
-import { renderTornPaperCollage } from '@/lib/collageRenderer';
-import { audioEngine } from '@/lib/audioEngine';
-import { CanvasPatch, TextureId } from '@/lib/types';
+import {
+  renderDiaryArtworkCard,
+  renderHybridCollage,
+  subscribeSceneImages,
+} from '@/lib/collageRenderer';
+import { CanvasPatch, SceneId } from '@/lib/types';
 
 interface TornPaperCanvasProps {
-  patches: CanvasPatch[];
+  mode?: 'hybrid' | 'diary-card';
+  patches?: CanvasPatch[];
   stageCount?: number;
-  memorySeed?: number;
-  previewTexture?: TextureId | null;
+  focalSceneOverride?: SceneId;
+  previewScene?: SceneId | null;
   isCutoutVoid?: boolean;
-  dimAmount?: number;
-  showSoundRings?: boolean;
-  atmosphereX?: number;
-  atmosphereY?: number;
+  showCurledCorner?: boolean;
+  animatePulse?: boolean;
+  diarySceneId?: SceneId;
+  diarySeed?: number;
   className?: string;
 }
 
 export function TornPaperCanvas({
-  patches,
+  mode = 'hybrid',
+  patches = [],
   stageCount,
-  memorySeed,
-  previewTexture = null,
+  focalSceneOverride,
+  previewScene = null,
   isCutoutVoid = false,
-  dimAmount = 0,
-  showSoundRings = false,
-  atmosphereX = 0.65,
-  atmosphereY = 0.52,
+  showCurledCorner = true,
+  animatePulse = false,
+  diarySceneId = 'window-sea',
+  diarySeed = 417,
   className = '',
 }: TornPaperCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -58,31 +63,32 @@ export function TornPaperCanvas({
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
 
-      const timeSec = (performance.now() - startTime) / 1000;
-      const amp = showSoundRings ? audioEngine.getAverageAmplitude() : 0.3;
-
-      renderTornPaperCollage(ctx, w, h, {
-        patches,
-        stageCount,
-        memorySeed,
-        previewTexture,
-        isCutoutVoid,
-        dimAmount,
-        showSoundRings,
-        audioAmplitude: amp,
-        atmosphereX,
-        atmosphereY,
-        timeSec,
-      });
+      if (mode === 'diary-card') {
+        renderDiaryArtworkCard(ctx, w, h, diarySceneId, diarySeed);
+      } else {
+        const elapsed = (performance.now() - startTime) / 1000;
+        renderHybridCollage(ctx, w, h, {
+          patches,
+          stageCount,
+          focalSceneOverride,
+          previewScene,
+          isCutoutVoid,
+          showCurledCorner,
+          pulsePhase: animatePulse ? elapsed * 2.4 : 0,
+        });
+      }
     };
 
     const observer = new ResizeObserver(() => {
       syncSizeAndDraw();
     });
     observer.observe(container);
+    const unsubImages = subscribeSceneImages(() => {
+      syncSizeAndDraw();
+    });
     syncSizeAndDraw();
 
-    if (showSoundRings) {
+    if (animatePulse && mode === 'hybrid') {
       const tick = () => {
         syncSizeAndDraw();
         rafId = requestAnimationFrame(tick);
@@ -92,18 +98,20 @@ export function TornPaperCanvas({
 
     return () => {
       observer.disconnect();
+      unsubImages();
       if (rafId) cancelAnimationFrame(rafId);
     };
   }, [
+    mode,
     patches,
     stageCount,
-    memorySeed,
-    previewTexture,
+    focalSceneOverride,
+    previewScene,
     isCutoutVoid,
-    dimAmount,
-    showSoundRings,
-    atmosphereX,
-    atmosphereY,
+    showCurledCorner,
+    animatePulse,
+    diarySceneId,
+    diarySeed,
   ]);
 
   return (
