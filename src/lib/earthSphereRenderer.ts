@@ -11,19 +11,16 @@ void main() {
 
 /**
  * Exact Orthographic Satellite Earth Sphere Shader
- * Renders NASA Blue Marble (earth-day.jpg) + slowly drifting real clouds (earth-clouds.png)
- * with realistic solar shading, subtle ocean specular, and Rayleigh blue atmospheric rim glow.
+ * Renders crisp, unobstructed NASA Blue Marble (earth-day.jpg) with
+ * realistic solar shading, subtle ocean specular, and Rayleigh blue atmospheric rim glow.
  */
 const EARTH_FRAG = `
 precision highp float;
 
 uniform sampler2D uEarthMap;
-uniform sampler2D uCloudMap;
 uniform float uHasEarth;
-uniform float uHasClouds;
 uniform float uRotLon;
 uniform float uRotLat;
-uniform float uTime;
 
 varying vec2 vQuad;
 
@@ -50,18 +47,10 @@ void main() {
   float u = fract(lon / 6.28318530718 + 0.5);
   float v = clamp(lat / 3.14159265359 + 0.5, 0.001, 0.999);
 
-  // Base Earth satellite color
+  // Crisp unobstructed Earth satellite surface
   vec3 surface = vec3(0.08, 0.16, 0.28);
   if (uHasEarth > 0.5) {
     surface = texture2D(uEarthMap, vec2(u, v)).rgb;
-  }
-
-  // Slowly drifting realistic cloud layer
-  if (uHasClouds > 0.5) {
-    float cloudU = fract(u + uTime * 0.0022);
-    vec4 cloudTex = texture2D(uCloudMap, vec2(cloudU, v));
-    float cloudAmt = clamp(max(cloudTex.a, dot(cloudTex.rgb, vec3(0.333))) * 0.62, 0.0, 0.72);
-    surface = mix(surface, vec3(0.95, 0.97, 1.0), cloudAmt);
   }
 
   // Soft studio-satellite solar illumination (upper-left key light + calm ambient fill)
@@ -69,7 +58,7 @@ void main() {
   vec3 lightDir = normalize(vec3(-0.42, 0.34, 0.84));
   float ndotl = dot(normal, lightDir);
   float diffuse = smoothstep(-0.35, 0.95, ndotl);
-  float lighting = 0.24 + 0.88 * diffuse;
+  float lighting = 0.26 + 0.88 * diffuse;
 
   // Subtle specular glint on oceans (blue-dominant pixels)
   float oceanMask = clamp((surface.b - max(surface.r, surface.g)) * 4.5, 0.0, 1.0);
@@ -81,8 +70,8 @@ void main() {
   // Realistic Rayleigh blue atmospheric Fresnel rim scattering
   float fresnel = pow(1.0 - nz, 3.2);
   vec3 atmoColor = vec3(0.36, 0.64, 1.0);
-  col = mix(col, atmoColor, clamp(fresnel * 0.58, 0.0, 0.68));
-  col += atmoColor * fresnel * 0.22;
+  col = mix(col, atmoColor, clamp(fresnel * 0.54, 0.0, 0.64));
+  col += atmoColor * fresnel * 0.20;
 
   // Anti-aliased outer sphere edge
   float edgeAlpha = 1.0 - smoothstep(0.985, 1.0, sqrt(r2));
@@ -95,21 +84,17 @@ class EarthSphereRenderer {
   private gl: WebGLRenderingContext | null = null;
   private program: WebGLProgram | null = null;
   private earthTex: WebGLTexture | null = null;
-  private cloudTex: WebGLTexture | null = null;
   private hasEarth = false;
-  private hasClouds = false;
   private loadingStarted = false;
   private uniforms: Record<string, WebGLUniformLocation | null> = {};
   private failed = false;
 
-  private loadTexture(gl: WebGLRenderingContext, url: string, target: 'earth' | 'clouds') {
+  private loadEarthTexture(url: string) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
-      if (!this.gl) return;
-      const tex = target === 'earth' ? this.earthTex : this.cloudTex;
-      if (!tex) return;
-      this.gl.bindTexture(this.gl.TEXTURE_2D, tex);
+      if (!this.gl || !this.earthTex) return;
+      this.gl.bindTexture(this.gl.TEXTURE_2D, this.earthTex);
       this.gl.pixelStorei(this.gl.UNPACK_FLIP_Y_WEBGL, 1);
       this.gl.texImage2D(
         this.gl.TEXTURE_2D,
@@ -123,8 +108,7 @@ class EarthSphereRenderer {
       this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_WRAP_T, this.gl.CLAMP_TO_EDGE);
       this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
       this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MAG_FILTER, this.gl.LINEAR);
-      if (target === 'earth') this.hasEarth = true;
-      else this.hasClouds = true;
+      this.hasEarth = true;
     };
     img.src = url;
   }
@@ -205,33 +189,31 @@ class EarthSphereRenderer {
       gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
       this.earthTex = gl.createTexture();
-      this.cloudTex = gl.createTexture();
-
-      // Seed 1x1 fallback textures until images finish loading
-      const seedTex = (tex: WebGLTexture | null, rgba: Uint8Array) => {
-        if (!tex) return;
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
-      };
-      seedTex(this.earthTex, new Uint8Array([24, 48, 86, 255]));
-      seedTex(this.cloudTex, new Uint8Array([0, 0, 0, 0]));
+      gl.bindTexture(gl.TEXTURE_2D, this.earthTex);
+      gl.texImage2D(
+        gl.TEXTURE_2D,
+        0,
+        gl.RGBA,
+        1,
+        1,
+        0,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        new Uint8Array([24, 48, 86, 255])
+      );
 
       this.gl = gl;
       this.program = prog;
       this.uniforms = {
         uEarthMap: gl.getUniformLocation(prog, 'uEarthMap'),
-        uCloudMap: gl.getUniformLocation(prog, 'uCloudMap'),
         uHasEarth: gl.getUniformLocation(prog, 'uHasEarth'),
-        uHasClouds: gl.getUniformLocation(prog, 'uHasClouds'),
         uRotLon: gl.getUniformLocation(prog, 'uRotLon'),
         uRotLat: gl.getUniformLocation(prog, 'uRotLat'),
-        uTime: gl.getUniformLocation(prog, 'uTime'),
       };
 
       if (!this.loadingStarted) {
         this.loadingStarted = true;
-        this.loadTexture(gl, assetPath('/scenes/earth-day.jpg'), 'earth');
-        this.loadTexture(gl, assetPath('/scenes/earth-clouds.png'), 'clouds');
+        this.loadEarthTexture(assetPath('/scenes/earth-day.jpg'));
       }
     }
 
@@ -257,16 +239,9 @@ class EarthSphereRenderer {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.earthTex);
     gl.uniform1i(this.uniforms.uEarthMap, 0);
-
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, this.cloudTex);
-    gl.uniform1i(this.uniforms.uCloudMap, 1);
-
     gl.uniform1f(this.uniforms.uHasEarth, this.hasEarth ? 1.0 : 0.0);
-    gl.uniform1f(this.uniforms.uHasClouds, this.hasClouds ? 1.0 : 0.0);
     gl.uniform1f(this.uniforms.uRotLon, params.rotLonRad);
     gl.uniform1f(this.uniforms.uRotLat, params.rotLatRad);
-    gl.uniform1f(this.uniforms.uTime, params.timeSec);
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     return this.canvas;
