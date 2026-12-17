@@ -226,6 +226,7 @@ export function CanvasLiveView({
             type="button"
             onClick={() => {
               setPreviewScene(null);
+              audioEngine.setMix(stemMix);
               onChangePhase('EXPLORE');
             }}
             title="Cancel Patch (Demo Mode)"

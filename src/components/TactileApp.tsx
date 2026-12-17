@@ -155,8 +155,24 @@ export function TactileApp() {
   };
 
   const handleSelectTab = (tab: ActiveTab) => {
+    const prevTab = activeTab;
     setActiveTab(tab);
     setIsSoundscapeOpen(false);
+
+    if (tab === 'diary' && prevTab !== 'diary') {
+      // Fade out outside Canvas music cleanly so Visual Diary has its own dedicated sound space
+      audioEngine.fadeOut(0.65);
+    } else if (prevTab === 'diary' && tab !== 'diary') {
+      // Leaving Visual Diary: fade out any diary playback and restore Canvas soundscape if unmuted
+      audioEngine.fadeOut(0.4);
+      setTimeout(() => {
+        audioEngine.setArtistPreset(state.activeArtistId, false);
+        audioEngine.setMix(state.stemMix);
+        if (!state.isMuted) {
+          audioEngine.fadeIn(0.65);
+        }
+      }, 420);
+    }
   };
 
   const handleJoinRoom = (code: string) => {

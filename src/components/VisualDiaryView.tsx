@@ -66,30 +66,36 @@ export function VisualDiaryView({
     isPlayingMemoryRef.current = isPlayingMemory;
   }, [isPlayingMemory]);
 
-  // Automatically pause diary sound whenever the user leaves the Visual Diary tab
+  // Automatically fade out diary sound whenever the user leaves the Visual Diary tab
   useEffect(() => {
     return () => {
       if (isPlayingMemoryRef.current) {
-        audioEngine.setMuted(true);
+        audioEngine.fadeOut(0.5);
         isPlayingMemoryRef.current = false;
       }
     };
   }, []);
 
+  // If user switches to another collected memory while Diary sound is playing, crossfade to its soundscape
+  useEffect(() => {
+    if (!isPlayingMemory || !activeMemory) return;
+    void audioEngine.playMemorySound(
+      activeMemory.artistPresetId ?? 'sora-hk',
+      activeMemory.mix
+    );
+  }, [activeMemory?.id, isPlayingMemory]);
+
   const handleTogglePlaySound = async () => {
     if (!activeMemory) return;
-    const started = await audioEngine.ensureStarted();
-    if (!started) return;
     if (isPlayingMemory) {
-      audioEngine.setMuted(true);
+      audioEngine.fadeOut(0.45);
       setIsPlayingMemory(false);
     } else {
-      if (activeMemory.artistPresetId) {
-        audioEngine.setArtistPreset(activeMemory.artistPresetId, false);
-      }
-      audioEngine.setMuted(false);
-      audioEngine.setMix(activeMemory.mix);
-      setIsPlayingMemory(true);
+      const ok = await audioEngine.playMemorySound(
+        activeMemory.artistPresetId ?? 'sora-hk',
+        activeMemory.mix
+      );
+      if (ok) setIsPlayingMemory(true);
     }
   };
 

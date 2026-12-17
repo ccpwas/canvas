@@ -408,7 +408,36 @@ class TactileAudioEngine {
   public setMuted(muted: boolean): void {
     this.isMuted = muted;
     if (!this.initialized || !this.masterGain) return;
-    this.masterGain.gain.rampTo(muted ? 0 : 0.88, 0.3);
+    this.masterGain.gain.rampTo(muted ? 0 : 0.88, 0.35);
+  }
+
+  public fadeOut(durationSec = 0.65): void {
+    if (!this.initialized || !this.masterGain) return;
+    this.masterGain.gain.rampTo(0, durationSec);
+  }
+
+  public fadeIn(durationSec = 0.65): void {
+    if (!this.initialized || !this.masterGain || this.isMuted) return;
+    this.masterGain.gain.rampTo(0.88, durationSec);
+  }
+
+  public async playMemorySound(presetId: ArtistPresetId, mix: StemMix): Promise<boolean> {
+    const ok = await this.ensureStarted();
+    if (!ok) return false;
+    this.activePreset = getArtistPreset(presetId);
+    Tone.getTransport().bpm.rampTo(this.activePreset.bpm, 0.3);
+
+    if (this.activePreset.customStems?.length) {
+      await this.activateCustomStems(this.activePreset);
+    } else {
+      this.customBus?.gain.rampTo(0, 0.25);
+      this.stopAllCustomStems();
+      this.synthBus?.gain.rampTo(1, 0.35);
+    }
+    this.setMix(mix);
+    this.isMuted = false;
+    this.masterGain?.gain.rampTo(0.88, 0.55);
+    return true;
   }
 
   public applyAtmosphere(xNorm: number, yNorm: number): void {
@@ -434,6 +463,8 @@ class TactileAudioEngine {
   public async playGiveBackChord(stem: StemId): Promise<void> {
     const ok = await this.ensureStarted();
     if (!ok || this.isMuted || !this.chimeSynth) return;
+    // Skip synthetic chime over real studio audio stems so it never clashes
+    if (this.activePreset.customStems?.length) return;
     const now = Tone.now();
     const chordMap: Record<StemId, string[]> = {
       rhodes: ['C4', 'E4', 'G4', 'B4'],
@@ -447,18 +478,21 @@ class TactileAudioEngine {
     });
   }
 
+  /**
+   * Cleanly solos the selected stem while auditioning inside Patch the Canvas
+   * so it never clashes or overlaps with the full background mix.
+   */
   public async previewStem(stem: StemId): Promise<void> {
     const ok = await this.ensureStarted();
     if (!ok || this.isMuted) return;
-    const boost: StemMix = {
-      cello: stem === 'cello' ? 0.94 : Math.max(0.28, this.currentMix.cello * 0.72),
-      rhodes: stem === 'rhodes' ? 0.94 : Math.max(0.28, this.currentMix.rhodes * 0.72),
-      guitar: stem === 'guitar' ? 0.94 : Math.max(0.22, this.currentMix.guitar * 0.72),
-      air: stem === 'air' ? 0.94 : Math.max(0.28, this.currentMix.air * 0.72),
-      rain: stem === 'rain' ? 0.94 : Math.max(0.22, this.currentMix.rain * 0.72),
+    const soloMix: StemMix = {
+      cello: stem === 'cello' ? 0.95 : 0,
+      rhodes: stem === 'rhodes' ? 0.95 : 0,
+      guitar: stem === 'guitar' ? 0.95 : 0,
+      air: stem === 'air' ? 0.95 : 0,
+      rain: stem === 'rain' ? 0.95 : 0,
     };
-    this.setMix(boost);
-    this.playGiveBackChord(stem);
+    this.setMix(soloMix);
   }
 
   public getWaveformBars(count = 7): number[] {
