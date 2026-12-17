@@ -486,11 +486,11 @@ class TactileAudioEngine {
     const ok = await this.ensureStarted();
     if (!ok || this.isMuted) return;
     const soloMix: StemMix = {
-      cello: stem === 'cello' ? 0.95 : 0,
-      rhodes: stem === 'rhodes' ? 0.95 : 0,
-      guitar: stem === 'guitar' ? 0.95 : 0,
-      air: stem === 'air' ? 0.95 : 0,
-      rain: stem === 'rain' ? 0.95 : 0,
+      cello: stem === 'cello' ? 0.55 : 0,
+      rhodes: stem === 'rhodes' ? 0.55 : 0,
+      guitar: stem === 'guitar' ? 0.55 : 0,
+      air: stem === 'air' ? 0.55 : 0,
+      rain: stem === 'rain' ? 0.55 : 0,
     };
     this.setMix(soloMix);
   }

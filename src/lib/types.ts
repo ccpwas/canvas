@@ -351,6 +351,25 @@ export function getArtistPreset(id: ArtistPresetId): ArtistPreset {
   return ARTIST_PRESETS.find((p) => p.id === id) ?? ARTIST_PRESETS[0];
 }
 
+export function resolveArtistPresetId(
+  presetId?: ArtistPresetId,
+  artistCredit?: string
+): ArtistPresetId {
+  if (presetId && ARTIST_PRESETS.some((p) => p.id === presetId)) {
+    return presetId;
+  }
+  if (artistCredit) {
+    const lower = artistCredit.toLowerCase();
+    const matched = ARTIST_PRESETS.find(
+      (p) =>
+        lower.includes(p.artistName.toLowerCase()) ||
+        lower.includes(p.credit.toLowerCase())
+    );
+    if (matched) return matched.id;
+  }
+  return 'sora-hk';
+}
+
 export function getActiveStemOptions(presetId: ArtistPresetId): StemOption[] {
   const preset = getArtistPreset(presetId);
   if (preset.customStems && preset.customStems.length > 0) {

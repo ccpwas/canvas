@@ -19,6 +19,7 @@ import { audioEngine } from '@/lib/audioEngine';
 import {
   assetPath,
   DiaryMemory,
+  resolveArtistPresetId,
   resolveSceneImagePath,
   TrialState,
 } from '@/lib/types';
@@ -59,6 +60,7 @@ export function VisualDiaryView({
 
   const [isPlayingMemory, setIsPlayingMemory] = useState<boolean>(false);
   const isPlayingMemoryRef = useRef<boolean>(false);
+  const playingMemoryIdRef = useRef<string | null>(null);
   const [paywallModalOpen, setPaywallModalOpen] = useState<boolean>(false);
   const [selectedPlan, setSelectedPlan] = useState<'annual' | 'monthly'>('annual');
 
@@ -72,29 +74,43 @@ export function VisualDiaryView({
       if (isPlayingMemoryRef.current) {
         audioEngine.fadeOut(0.5);
         isPlayingMemoryRef.current = false;
+        playingMemoryIdRef.current = null;
       }
     };
   }, []);
 
-  // If user switches to another collected memory while Diary sound is playing, crossfade to its soundscape
+  // When switching to another Collected Memory while playing: fade out old card, then fade in new card's exact sound
   useEffect(() => {
     if (!isPlayingMemory || !activeMemory) return;
-    void audioEngine.playMemorySound(
-      activeMemory.artistPresetId ?? 'sora-hk',
-      activeMemory.mix
+    if (playingMemoryIdRef.current === activeMemory.id) return;
+
+    playingMemoryIdRef.current = activeMemory.id;
+    const targetPreset = resolveArtistPresetId(
+      activeMemory.artistPresetId,
+      activeMemory.artistCredit
     );
-  }, [activeMemory?.id, isPlayingMemory]);
+    audioEngine.fadeOut(0.28);
+    const timer = setTimeout(() => {
+      if (!isPlayingMemoryRef.current) return;
+      void audioEngine.playMemorySound(targetPreset, activeMemory.mix);
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [activeMemory, isPlayingMemory]);
 
   const handleTogglePlaySound = async () => {
     if (!activeMemory) return;
     if (isPlayingMemory) {
       audioEngine.fadeOut(0.45);
+      playingMemoryIdRef.current = null;
       setIsPlayingMemory(false);
     } else {
-      const ok = await audioEngine.playMemorySound(
-        activeMemory.artistPresetId ?? 'sora-hk',
-        activeMemory.mix
+      const targetPreset = resolveArtistPresetId(
+        activeMemory.artistPresetId,
+        activeMemory.artistCredit
       );
+      playingMemoryIdRef.current = activeMemory.id;
+      const ok = await audioEngine.playMemorySound(targetPreset, activeMemory.mix);
       if (ok) setIsPlayingMemory(true);
     }
   };
