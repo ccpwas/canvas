@@ -2,7 +2,15 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowUpRight, Clock, Globe, Radio, Volume2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Globe,
+  Radio,
+  Volume2,
+} from 'lucide-react';
 import {
   ArtistPresetId,
   assetPath,
@@ -83,6 +91,8 @@ export function WorldGlobeView({
 }: WorldGlobeViewProps) {
   const [filter, setFilter] = useState<GlobeFilter>('all');
   const [selectedPinId, setSelectedPinId] = useState<string>('world-hk');
+  const [mobileSheetOpen, setMobileSheetOpen] = useState<boolean>(false);
+  const [desktopCardOpen, setDesktopCardOpen] = useState<boolean>(true);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -130,8 +140,12 @@ export function WorldGlobeView({
   const selectedPin =
     visiblePins.find((p) => p.id === selectedPinId) ?? visiblePins[0] ?? pins[0];
 
-  const focusPin = (pin: WorldCanvasPin) => {
+  const focusPin = (pin: WorldCanvasPin, openSheet = true) => {
     setSelectedPinId(pin.id);
+    if (openSheet) {
+      setMobileSheetOpen(true);
+      setDesktopCardOpen(true);
+    }
     rotRef.current.targetLon = (pin.lon * Math.PI) / 180;
     rotRef.current.targetLat = (Math.max(-35, Math.min(48, pin.lat)) * Math.PI) / 180;
   };
@@ -186,10 +200,10 @@ export function WorldGlobeView({
 
       const isDesktop = width >= 768;
       const cx = isDesktop ? width * 0.37 : width * 0.5;
-      const cy = isDesktop ? height * 0.52 : height * 0.36;
+      const cy = isDesktop ? height * 0.52 : height * 0.49;
       const radius = isDesktop
         ? Math.min(width * 0.27, height * 0.36)
-        : Math.min(width * 0.38, height * 0.23);
+        : Math.min(width * 0.42, height * 0.29);
 
       // Subtle deep-space starfield backdrop
       for (const star of SPACE_STARS) {
@@ -476,89 +490,242 @@ export function WorldGlobeView({
         </p>
       </div>
 
-      {/* Selected Global Canvas Preview Card (Right Floating on Desktop, Bottom Sheet on Mobile) */}
+      {/* Selected Global Canvas Preview Card — Collapsible on Mobile (default collapsed peek pill) & Desktop */}
       {selectedPin && (
-        <motion.aside
-          key={selectedPin.id}
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.22 }}
-          className="fixed left-4 right-4 bottom-4 md:left-auto md:right-7 md:top-1/2 md:bottom-auto md:-translate-y-1/2 md:w-[360px] z-20 rounded-[26px] bg-[#141820]/84 backdrop-blur-2xl border border-white/16 shadow-[0_24px_70px_rgba(0,0,0,0.65)] p-4 md:p-5"
-        >
-          {/* Live / Recent Status Row */}
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <div className="flex items-center gap-2">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
-                  selectedPin.status === 'live'
-                    ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
-                    : 'bg-[#F5A64B]/12 border-[#F5A64B]/35 text-[#FFE2B4]'
-                }`}
+        <>
+          {/* MOBILE: Collapsible Bottom Sheet */}
+          <div className="md:hidden fixed left-4 right-4 bottom-4 z-20">
+            {!mobileSheetOpen ? (
+              <button
+                id="world-card-expand-mobile"
+                type="button"
+                onClick={() => setMobileSheetOpen(true)}
+                className="w-full flex items-center justify-between gap-2.5 px-4 py-3 rounded-[22px] bg-[#141820]/86 backdrop-blur-2xl border border-white/16 shadow-[0_18px_50px_rgba(0,0,0,0.65)] text-left active:scale-[0.99] transition-all"
               >
-                {selectedPin.status === 'live' ? (
-                  <Radio className="w-3 h-3 animate-pulse" />
-                ) : (
-                  <Clock className="w-3 h-3" />
-                )}
-                <span>{selectedPin.editedAgoLabel}</span>
-              </span>
-            </div>
-            <span className="text-[11.5px] text-white/55">
-              {selectedPin.city}, {selectedPin.country}
-            </span>
-          </div>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                      selectedPin.status === 'live'
+                        ? 'bg-emerald-400 animate-pulse'
+                        : 'bg-[#F5A64B]'
+                    }`}
+                  />
+                  <div className="min-w-0">
+                    <div className="text-[13px] font-medium text-white truncate">
+                      {selectedPin.city}, {selectedPin.country}
+                    </div>
+                    <div className="text-[11px] text-white/55 truncate">
+                      {selectedPin.editedAgoLabel} · Tap to view canvas
+                    </div>
+                  </div>
+                </div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-[11px] text-white/85 font-medium shrink-0">
+                  <span>Open</span>
+                  <ChevronUp className="w-3.5 h-3.5 text-[#F5A64B]" />
+                </span>
+              </button>
+            ) : (
+              <motion.aside
+                key={`mobile-${selectedPin.id}`}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22 }}
+                className="rounded-[26px] bg-[#141820]/90 backdrop-blur-2xl border border-white/16 shadow-[0_24px_70px_rgba(0,0,0,0.72)] p-4 max-h-[72vh] overflow-y-auto"
+              >
+                {/* Collapse Handle + Header */}
+                <button
+                  id="world-card-collapse-mobile"
+                  type="button"
+                  onClick={() => setMobileSheetOpen(false)}
+                  aria-label="Collapse city preview"
+                  className="w-full flex items-center justify-between gap-2 mb-3 pb-2 border-b border-white/10"
+                >
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                      selectedPin.status === 'live'
+                        ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                        : 'bg-[#F5A64B]/12 border-[#F5A64B]/35 text-[#FFE2B4]'
+                    }`}
+                  >
+                    {selectedPin.status === 'live' ? (
+                      <Radio className="w-3 h-3 animate-pulse" />
+                    ) : (
+                      <Clock className="w-3 h-3" />
+                    )}
+                    <span>{selectedPin.editedAgoLabel}</span>
+                  </span>
 
-          {/* Hand-Painted Canvas Preview */}
-          <div className="relative w-full aspect-[16/10] rounded-[18px] overflow-hidden border border-white/14 mb-3.5 bg-[#1A202C]">
-            {selectedSceneMeta?.imagePath && (
-              <img
-                src={assetPath(selectedSceneMeta.imagePath)}
-                alt={selectedSceneMeta.title}
-                className="w-full h-full object-cover"
-              />
+                  <span className="inline-flex items-center gap-1 text-[11.5px] text-white/65">
+                    <span>
+                      {selectedPin.city}, {selectedPin.country}
+                    </span>
+                    <ChevronDown className="w-4 h-4 text-white/70" />
+                  </span>
+                </button>
+
+                {/* Hand-Painted Canvas Preview */}
+                <div className="relative w-full aspect-[16/10] rounded-[18px] overflow-hidden border border-white/14 mb-3 bg-[#1A202C]">
+                  {selectedSceneMeta?.imagePath && (
+                    <img
+                      src={assetPath(selectedSceneMeta.imagePath)}
+                      alt={selectedSceneMeta.title}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 pt-10 pb-2.5 px-3 bg-gradient-to-t from-[#0D1015]/88 via-[#0D1015]/45 to-transparent">
+                    <div className="text-[11px] text-[#F5A64B] font-medium">
+                      {selectedPin.moodLabel}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Anonymous Serif Quote */}
+                <p className="font-serif text-[16.5px] text-[#FAF6EE] leading-snug mb-2.5">
+                  “{selectedPin.caption}”
+                </p>
+
+                <div className="text-[11px] text-white/55 mb-3.5">
+                  {selectedArtist.credit} · {selectedArtist.trackTitle}
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    id="world-listen-btn-mobile"
+                    type="button"
+                    onClick={async () => {
+                      await audioEngine.ensureStarted();
+                      onListenPreset(selectedPin.artistPresetId);
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/18 text-white text-[12.5px] font-medium transition-colors"
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-[#F5A64B]" />
+                    <span>Listen</span>
+                  </button>
+
+                  <button
+                    id="world-visit-canvas-btn-mobile"
+                    type="button"
+                    onClick={() => onVisitCityCanvas(selectedPin)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-white hover:bg-[#F5EFE4] text-neutral-950 text-[12.5px] font-semibold transition-colors"
+                  >
+                    <span>Open Canvas</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </motion.aside>
             )}
-            <div className="absolute inset-x-0 bottom-0 pt-10 pb-2.5 px-3 bg-gradient-to-t from-[#0D1015]/88 via-[#0D1015]/45 to-transparent">
-              <div className="text-[11px] text-[#F5A64B] font-medium">
-                {selectedPin.moodLabel}
-              </div>
-            </div>
           </div>
 
-          {/* Anonymous Serif Quote */}
-          <p className="font-serif text-[17px] md:text-[18.5px] text-[#FAF6EE] leading-snug mb-3">
-            “{selectedPin.caption}”
-          </p>
+          {/* DESKTOP: Collapsible Floating Right Card */}
+          <div className="hidden md:block fixed right-7 top-1/2 -translate-y-1/2 z-20">
+            {!desktopCardOpen ? (
+              <button
+                id="world-card-expand-desktop"
+                type="button"
+                onClick={() => setDesktopCardOpen(true)}
+                className="flex items-center gap-2.5 px-4 py-3 rounded-full bg-[#141820]/84 hover:bg-[#141820]/94 backdrop-blur-2xl border border-white/16 shadow-[0_18px_50px_rgba(0,0,0,0.6)] text-white cursor-pointer"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    selectedPin.status === 'live'
+                      ? 'bg-emerald-400 animate-pulse'
+                      : 'bg-[#F5A64B]'
+                  }`}
+                />
+                <span className="text-[12.5px] font-medium">{selectedPin.city}</span>
+                <ChevronUp className="w-3.5 h-3.5 text-[#F5A64B]" />
+              </button>
+            ) : (
+              <motion.aside
+                key={`desktop-${selectedPin.id}`}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.22 }}
+                className="w-[360px] rounded-[26px] bg-[#141820]/84 backdrop-blur-2xl border border-white/16 shadow-[0_24px_70px_rgba(0,0,0,0.65)] p-5"
+              >
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border ${
+                      selectedPin.status === 'live'
+                        ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                        : 'bg-[#F5A64B]/12 border-[#F5A64B]/35 text-[#FFE2B4]'
+                    }`}
+                  >
+                    {selectedPin.status === 'live' ? (
+                      <Radio className="w-3 h-3 animate-pulse" />
+                    ) : (
+                      <Clock className="w-3 h-3" />
+                    )}
+                    <span>{selectedPin.editedAgoLabel}</span>
+                  </span>
 
-          {/* Artist Attribution + Actions */}
-          <div className="text-[11.5px] text-white/55 mb-4">
-            {selectedArtist.credit} · {selectedArtist.trackTitle}
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[11.5px] text-white/55">
+                      {selectedPin.city}, {selectedPin.country}
+                    </span>
+                    <button
+                      id="world-card-collapse-desktop"
+                      type="button"
+                      onClick={() => setDesktopCardOpen(false)}
+                      aria-label="Collapse city card"
+                      className="w-6 h-6 rounded-full bg-white/8 hover:bg-white/16 flex items-center justify-center text-white/65 hover:text-white cursor-pointer"
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="relative w-full aspect-[16/10] rounded-[18px] overflow-hidden border border-white/14 mb-3.5 bg-[#1A202C]">
+                  {selectedSceneMeta?.imagePath && (
+                    <img
+                      src={assetPath(selectedSceneMeta.imagePath)}
+                      alt={selectedSceneMeta.title}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
+                  <div className="absolute inset-x-0 bottom-0 pt-10 pb-2.5 px-3 bg-gradient-to-t from-[#0D1015]/88 via-[#0D1015]/45 to-transparent">
+                    <div className="text-[11px] text-[#F5A64B] font-medium">
+                      {selectedPin.moodLabel}
+                    </div>
+                  </div>
+                </div>
+
+                <p className="font-serif text-[18.5px] text-[#FAF6EE] leading-snug mb-3">
+                  “{selectedPin.caption}”
+                </p>
+
+                <div className="text-[11.5px] text-white/55 mb-4">
+                  {selectedArtist.credit} · {selectedArtist.trackTitle}
+                </div>
+
+                <div className="flex items-center gap-2.5">
+                  <button
+                    id="world-listen-btn"
+                    type="button"
+                    onClick={async () => {
+                      await audioEngine.ensureStarted();
+                      onListenPreset(selectedPin.artistPresetId);
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/18 text-white text-[12.5px] font-medium transition-colors cursor-pointer"
+                  >
+                    <Volume2 className="w-3.5 h-3.5 text-[#F5A64B]" />
+                    <span>Listen</span>
+                  </button>
+
+                  <button
+                    id="world-visit-canvas-btn"
+                    type="button"
+                    onClick={() => onVisitCityCanvas(selectedPin)}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-white hover:bg-[#F5EFE4] text-neutral-950 text-[12.5px] font-semibold transition-colors cursor-pointer"
+                  >
+                    <span>Open Canvas</span>
+                    <ArrowUpRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </motion.aside>
+            )}
           </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              id="world-listen-btn"
-              type="button"
-              onClick={async () => {
-                await audioEngine.ensureStarted();
-                onListenPreset(selectedPin.artistPresetId);
-              }}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/18 text-white text-[12.5px] font-medium transition-colors cursor-pointer"
-            >
-              <Volume2 className="w-3.5 h-3.5 text-[#F5A64B]" />
-              <span>Listen</span>
-            </button>
-
-            <button
-              id="world-visit-canvas-btn"
-              type="button"
-              onClick={() => onVisitCityCanvas(selectedPin)}
-              className="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 px-3.5 rounded-full bg-white hover:bg-[#F5EFE4] text-neutral-950 text-[12.5px] font-semibold transition-colors cursor-pointer"
-            >
-              <span>Open Canvas</span>
-              <ArrowUpRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </motion.aside>
+        </>
       )}
     </section>
   );
