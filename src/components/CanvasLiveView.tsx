@@ -23,6 +23,7 @@ import { SoundscapePopover } from './SoundscapePopover';
 import { checkNoteModeration, ModerationResult } from '@/lib/storage';
 import { audioEngine } from '@/lib/audioEngine';
 import {
+  ARTIST_PRESETS,
   ArtistPresetId,
   assetPath,
   ATMOSPHERE_OPTIONS,
@@ -281,7 +282,40 @@ export function CanvasLiveView({
         </div>
       </div>
 
-      {/* Active Artist's Indie Music Stem Pills (4 for Chamber, 5 for synth presets) */}
+      {/* Soundscape Artist Preset Selector (Shared with Everyone Receiving This Patch) */}
+      <div>
+        <div className="flex items-center justify-between text-[10.5px] text-white/55 mb-1.5 px-0.5">
+          <span>Soundscape Preset</span>
+          <span className="text-[#F5A64B]/85 truncate max-w-[165px]">
+            {activeArtist.artistName} · {activeArtist.trackTitle}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {ARTIST_PRESETS.map((preset) => {
+            const isSelected = preset.id === activeArtistId;
+            return (
+              <button
+                key={preset.id}
+                id={`patch-artist-${preset.id}-${variant}`}
+                type="button"
+                onClick={async () => {
+                  await audioEngine.ensureStarted();
+                  onSelectArtistPreset(preset.id);
+                }}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium transition-all cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#2C2824]/90 border border-[#F5A64B]/85 text-white shadow-[0_0_12px_rgba(245,166,75,0.22)]'
+                    : 'bg-white/6 hover:bg-white/12 border border-white/12 text-white/75'
+                }`}
+              >
+                <span>{preset.artistName}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Active Artist's Indie Music Stem Pills (5 for Chamber, 5 for synth presets) */}
       <div className="grid grid-cols-2 gap-1.5">
         {activeStemOptions.map((stem, idx) => {
           const isActive = selectedStem === stem.id;

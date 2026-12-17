@@ -106,16 +106,23 @@ export function TactileApp() {
             payload.patches.length >= prev.patches.length
               ? payload.patches
               : prev.patches;
+          const nextArtist = payload.artistPresetId ?? prev.activeArtistId;
+          const nextAtmosphere = payload.atmosphere ?? prev.atmosphere;
           const next: AppState = {
             ...prev,
             patches: mergedPatches,
             healingPlays: Math.max(prev.healingPlays, payload.healingPlays),
+            activeArtistId: nextArtist,
+            atmosphere: nextAtmosphere,
             stemMix: payload.latestMix ?? prev.stemMix,
           };
           storageRepo.saveState(next);
           return next;
         });
 
+        if (payload.artistPresetId) {
+          audioEngine.setArtistPreset(payload.artistPresetId, false);
+        }
         if (payload.latestMix) {
           audioEngine.setMix(payload.latestMix);
         }
@@ -370,6 +377,7 @@ export function TactileApp() {
         timestamp: new Date().toISOString(),
         seed: 500 + prev.patches.length * 73,
         artistCredit: activeArtist.credit,
+        artistPresetId: prev.activeArtistId,
         mix: boostedMix,
         atmosphere: payload.atmosphere,
       };
@@ -393,6 +401,8 @@ export function TactileApp() {
       event: 'PATCH_ADDED',
       patches: updatedPatches,
       healingPlays: updatedHealing,
+      artistPresetId: state.activeArtistId,
+      atmosphere: payload.atmosphere,
       latestMix: updatedMix,
       notePreview: payload.note,
     });
@@ -506,6 +516,7 @@ export function TactileApp() {
   const openMemoryExport = (memory: DiaryMemory) => {
     const trail = memory.cityTrail.filter((c) => c !== 'Now');
     const resolvedArtist: ArtistPresetId = memory.artistPresetId ?? state.activeArtistId;
+    const personalThought = memory.privateNote?.trim() || undefined;
     setExportModalState({
       open: true,
       sceneId: memory.sceneId,
@@ -515,7 +526,7 @@ export function TactileApp() {
       seed: memory.seed,
       cityTrail: trail.length > 0 ? trail : ['HK', 'Tokyo', 'London'],
       artistCredit: memory.artistCredit,
-      caption: memory.caption,
+      caption: personalThought,
     });
   };
 

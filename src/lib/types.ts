@@ -107,6 +107,7 @@ export interface CanvasPatch {
   timestamp: string;
   seed: number;
   artistCredit: string;
+  artistPresetId?: ArtistPresetId;
   mix: StemMix;
   atmosphere?: AtmosphereMode;
 }

@@ -970,40 +970,66 @@ function drawKeepsakeOverlay(
   }
 ) {
   const scale = width / 1080;
-  // Subtle bottom gradient vignette for crisp watermark readability
-  const vig = ctx.createLinearGradient(0, height * 0.66, 0, height);
+  const userText = params.caption?.trim();
+
+  // Subtle bottom gradient vignette for crisp text & watermark readability
+  const vigTop = userText ? height * 0.56 : height * 0.68;
+  const vig = ctx.createLinearGradient(0, vigTop, 0, height);
   vig.addColorStop(0, 'rgba(12, 16, 22, 0)');
-  vig.addColorStop(0.65, 'rgba(12, 16, 22, 0.48)');
-  vig.addColorStop(1, 'rgba(12, 16, 22, 0.84)');
+  vig.addColorStop(0.55, 'rgba(12, 16, 22, 0.54)');
+  vig.addColorStop(1, 'rgba(12, 16, 22, 0.88)');
   ctx.fillStyle = vig;
-  ctx.fillRect(0, height * 0.66, width, height * 0.34);
+  ctx.fillRect(0, vigTop, width, height - vigTop);
 
   ctx.textAlign = 'center';
 
-  if (params.mode === 'story' && params.caption) {
+  // Render user's personal saved thought on BOTH Static PNG and Animated Video when present
+  if (userText) {
     ctx.save();
-    ctx.font = `400 ${Math.round(54 * scale)}px Georgia, "Newsreader", "Times New Roman", serif`;
-    ctx.fillStyle = 'rgba(252, 248, 240, 0.96)';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.62)';
-    ctx.shadowBlur = 24 * scale;
+    ctx.font = `400 ${Math.round(48 * scale)}px Georgia, "Newsreader", "PingFang HK", "Noto Serif TC", serif`;
+    ctx.fillStyle = 'rgba(252, 248, 240, 0.97)';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.72)';
+    ctx.shadowBlur = 22 * scale;
 
-    const words = params.caption.split(' ');
+    const maxLineW = width * 0.78;
+    const paragraphs = userText.split(/\r?\n/);
     const lines: string[] = [];
-    let current = '';
-    for (const w of words) {
-      const test = current ? `${current} ${w}` : w;
-      if (ctx.measureText(test).width > width * 0.78 && current) {
-        lines.push(current);
-        current = w;
-      } else {
-        current = test;
-      }
-    }
-    if (current) lines.push(current);
 
-    const startY = height * 0.76 - (lines.length - 1) * 36 * scale;
-    lines.forEach((line, idx) => {
-      ctx.fillText(line, width / 2, startY + idx * 72 * scale);
+    for (const para of paragraphs) {
+      const trimmedPara = para.trim();
+      if (!trimmedPara) continue;
+      // Support both space-separated languages and CJK (Chinese/Japanese) wrapping
+      const tokens = trimmedPara.includes(' ')
+        ? trimmedPara.split(' ')
+        : Array.from(trimmedPara);
+      const joiner = trimmedPara.includes(' ') ? ' ' : '';
+      let current = '';
+      for (const tok of tokens) {
+        const test = current ? `${current}${joiner}${tok}` : tok;
+        if (ctx.measureText(test).width > maxLineW && current) {
+          lines.push(current);
+          current = tok;
+        } else {
+          current = test;
+        }
+      }
+      if (current) lines.push(current);
+    }
+
+    const displayLines = lines.slice(0, 4);
+    const lineH = 64 * scale;
+    const baseBottomY = height - 196 * scale;
+    const startY = baseBottomY - (displayLines.length - 1) * lineH;
+    displayLines.forEach((line, idx) => {
+      const decorated =
+        displayLines.length === 1
+          ? `“${line}”`
+          : idx === 0
+          ? `“${line}`
+          : idx === displayLines.length - 1
+          ? `${line}”`
+          : line;
+      ctx.fillText(decorated, width / 2, startY + idx * lineH);
     });
     ctx.restore();
   }
@@ -1016,11 +1042,11 @@ function drawKeepsakeOverlay(
   ctx.fillStyle = 'rgba(248, 244, 236, 0.94)';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
   ctx.shadowBlur = 10 * scale;
-  ctx.fillText(trailLabel, width / 2, height - 126 * scale);
+  ctx.fillText(trailLabel, width / 2, height - 122 * scale);
 
   ctx.font = `400 ${Math.round(28 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
   ctx.fillStyle = 'rgba(232, 226, 216, 0.8)';
-  ctx.fillText(shortArtist, width / 2, height - 80 * scale);
+  ctx.fillText(shortArtist, width / 2, height - 76 * scale);
   ctx.restore();
 }
 

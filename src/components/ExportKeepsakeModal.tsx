@@ -38,6 +38,7 @@ interface ExportKeepsakeModalProps {
   seed?: number;
   cityTrail: string[];
   artistCredit: string;
+  /** User's personal inputted/saved thought from Visual Diary (rendered on PNG & 30s video if present) */
   caption?: string;
 }
 
@@ -56,26 +57,34 @@ export function ExportKeepsakeModal({
 }: ExportKeepsakeModalProps) {
   const [previewAnimated, setPreviewAnimated] = useState<boolean>(defaultAnimated);
   const [aspectRatio, setAspectRatio] = useState<ExportAspectRatio>('9:16');
-  const [busyMode, setBusyMode] = useState<'static' | 'animated' | 'story' | null>(null);
+  const [busyMode, setBusyMode] = useState<'static' | 'animated' | null>(null);
   const [recordProgress, setRecordProgress] = useState<{ pct: number; sec: number }>({
     pct: 0,
     sec: 0,
   });
+  const [readyVideoFile, setReadyVideoFile] = useState<File | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const activePreset = getArtistPreset(artistPresetId);
+  const userText = caption?.trim() || '';
 
   useEffect(() => {
     if (open) {
       setPreviewAnimated(defaultAnimated);
       setStatusMessage(null);
+      setReadyVideoFile(null);
       setRecordProgress({ pct: 0, sec: 0 });
     } else {
       abortRef.current?.abort();
       abortRef.current = null;
     }
   }, [open, defaultAnimated]);
+
+  // Clear cached video if aspect ratio changes
+  useEffect(() => {
+    setReadyVideoFile(null);
+  }, [aspectRatio, sceneId, atmosphere]);
 
   const shortArtist = artistCredit.split('—')[0].trim();
   const trailText = `Evolved in ${cityTrail.slice(0, 3).join(' · ')}`;
@@ -91,7 +100,39 @@ export function ExportKeepsakeModal({
     setTimeout(() => URL.revokeObjectURL(url), 1500);
   };
 
-  const handleSaveStatic = async () => {
+  /**
+   * Attempts native OS Share Sheet (iOS Safari / Android Chrome / PWA — like Spotify -> Instagram Stories).
+   * Returns: 'shared' | 'cancelled' | 'needs-gesture' | 'unsupported'
+   */
+  const tryNativeShareFile = async (
+    file: File
+  ): Promise<'shared' | 'cancelled' | 'needs-gesture' | 'unsupported'> => {
+    if (
+      typeof navigator === 'undefined' ||
+      typeof navigator.share !== 'function' ||
+      typeof navigator.canShare !== 'function'
+    ) {
+      return 'unsupported';
+    }
+    try {
+      if (!navigator.canShare({ files: [file] })) {
+        return 'unsupported';
+      }
+      await navigator.share({
+        title: 'Living Canvas',
+        text: userText ? `“${userText}” — ${trailText}` : trailText,
+        files: [file],
+      });
+      return 'shared';
+    } catch (err) {
+      const name = (err as Error)?.name;
+      if (name === 'AbortError') return 'cancelled';
+      if (name === 'NotAllowedError') return 'needs-gesture';
+      return 'unsupported';
+    }
+  };
+
+  const handleShareStatic = async () => {
     try {
       setBusyMode('static');
       setStatusMessage(null);
@@ -102,27 +143,50 @@ export function ExportKeepsakeModal({
         seed,
         cityTrail,
         artistCredit,
+        caption: userText || undefined,
         mode: 'wallpaper',
       });
       const ratioTag = aspectRatio === '3:4' ? '3x4' : '9x16';
-      const dims = aspectRatio === '3:4' ? '1080×1440' : '1080×1920';
       const filename = `canvas-static-${ratioTag}.png`;
-      triggerDownload(blob, filename);
-      setStatusMessage(`Saved static ${dims} PNG (${filename})`);
+      const file = new File([blob], filename, { type: 'image/png' });
+
+      const result = await tryNativeShareFile(file);
+      if (result === 'shared') {
+        setStatusMessage('Shared static image.');
+      } else if (result === 'cancelled') {
+        setStatusMessage('Share cancelled.');
+      } else {
+        triggerDownload(blob, filename);
+        setStatusMessage(`Saved ${aspectRatio} PNG (${filename})`);
+      }
     } catch {
-      setStatusMessage('Could not render static PNG. Please try again.');
+      setStatusMessage('Could not prepare static image. Please try again.');
     } finally {
       setBusyMode(null);
     }
   };
 
-  const handleSaveAnimated = async () => {
+  const handleShareReadyVideo = async () => {
+    if (!readyVideoFile) return;
+    const result = await tryNativeShareFile(readyVideoFile);
+    if (result === 'shared') {
+      setStatusMessage('Shared 30s animated video with sound.');
+    } else if (result === 'cancelled') {
+      setStatusMessage('Share cancelled.');
+    } else {
+      triggerDownload(readyVideoFile, readyVideoFile.name);
+      setStatusMessage(`Saved 30s animated video (${readyVideoFile.name})`);
+    }
+  };
+
+  const handleRecordAndShareAnimated = async () => {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
       setBusyMode('animated');
+      setReadyVideoFile(null);
       setRecordProgress({ pct: 0, sec: 0 });
-      setStatusMessage('Preparing saved soundscape for 30s recording…');
+      setStatusMessage('Preparing saved soundscape for 30s video…');
 
       const audioStream = await audioEngine.prepareExportAudio(
         artistPresetId,
@@ -131,14 +195,14 @@ export function ExportKeepsakeModal({
       audioEngine.setMuted(false);
       setStatusMessage(null);
 
-      const { blob, extension } = await renderAnimatedKeepsakeBlob({
+      const { blob, extension, mimeType } = await renderAnimatedKeepsakeBlob({
         sceneId,
         atmosphere,
         aspectRatio,
         seed,
         cityTrail,
         artistCredit,
-        caption,
+        caption: userText || undefined,
         mode: 'wallpaper',
         durationMs: 30000,
         audioStream,
@@ -148,8 +212,24 @@ export function ExportKeepsakeModal({
 
       const ratioTag = aspectRatio === '3:4' ? '3x4' : '9x16';
       const filename = `canvas-animated-30s-${ratioTag}.${extension}`;
-      triggerDownload(blob, filename);
-      setStatusMessage(`Saved 30s animated video with sound (${filename})`);
+      const videoFile = new File([blob], filename, {
+        type: mimeType.split(';')[0] || 'video/webm',
+      });
+      setReadyVideoFile(videoFile);
+
+      // Immediately attempt native Share Sheet; if iOS/Android requires a fresh tap after 30s,
+      // show the one-tap "Tap to Open Share Menu" button so the native sheet opens reliably.
+      const result = await tryNativeShareFile(videoFile);
+      if (result === 'shared') {
+        setStatusMessage('Shared 30s animated video with sound.');
+      } else if (result === 'needs-gesture') {
+        setStatusMessage('30s video ready — tap "Open Share Menu" below to share to Instagram or any app.');
+      } else if (result === 'cancelled') {
+        setStatusMessage('Share cancelled — video is still ready below.');
+      } else {
+        triggerDownload(blob, filename);
+        setStatusMessage(`Saved 30s animated video with sound (${filename})`);
+      }
     } catch (err) {
       if ((err as Error)?.message === 'Export cancelled') {
         setStatusMessage('Recording cancelled.');
@@ -163,45 +243,6 @@ export function ExportKeepsakeModal({
       audioEngine.setMuted(true);
       setBusyMode(null);
       setRecordProgress({ pct: 0, sec: 0 });
-    }
-  };
-
-  const handleShareStory = async () => {
-    try {
-      setBusyMode('story');
-      setStatusMessage(null);
-      const blob = await renderKeepsakeBlob({
-        sceneId,
-        atmosphere,
-        aspectRatio,
-        seed,
-        cityTrail,
-        artistCredit,
-        caption,
-        mode: 'story',
-      });
-
-      const file = new File([blob], 'canvas-story-card.png', { type: 'image/png' });
-      if (
-        typeof navigator !== 'undefined' &&
-        typeof navigator.share === 'function' &&
-        typeof navigator.canShare === 'function' &&
-        navigator.canShare({ files: [file] })
-      ) {
-        await navigator.share({
-          title: 'Living Canvas Export',
-          text: caption ? `"${caption}" — ${trailText}` : trailText,
-          files: [file],
-        });
-        setStatusMessage('Story card shared.');
-      } else {
-        triggerDownload(blob, 'canvas-story-card.png');
-        setStatusMessage(`Saved ${aspectRatio} Story card (canvas-story-card.png)`);
-      }
-    } catch {
-      setStatusMessage('Share cancelled or unavailable — try saving directly.');
-    } finally {
-      setBusyMode(null);
     }
   };
 
@@ -323,23 +364,28 @@ export function ExportKeepsakeModal({
                     atmosphere={atmosphere}
                     enableParallax={previewAnimated}
                   />
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-14 pb-4 px-3 bg-gradient-to-t from-[#0D1015]/88 via-[#0D1015]/48 to-transparent text-center">
-                    <p className="text-[11px] font-medium text-white/90 tracking-wide">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-16 pb-4 px-3.5 bg-gradient-to-t from-[#0D1015]/92 via-[#0D1015]/55 to-transparent text-center">
+                    {userText && (
+                      <p className="font-serif text-[12.5px] leading-snug text-[#FAF6EE] mb-2 line-clamp-3 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)]">
+                        “{userText}”
+                      </p>
+                    )}
+                    <p className="text-[10.5px] font-medium text-white/90 tracking-wide">
                       {trailText}
                     </p>
-                    <p className="text-[10px] text-white/70 mt-0.5">{shortArtist}</p>
+                    <p className="text-[9.5px] text-white/70 mt-0.5">{shortArtist}</p>
                   </div>
                 </div>
               </div>
 
-              {/* Right Column: Clean Export Actions */}
+              {/* Right Column: Native Mobile Share & Export Actions */}
               <div className="flex-1 w-full flex flex-col justify-center">
                 <h2 className="hidden md:block text-2xl font-medium tracking-tight mb-2">
                   Export
                 </h2>
-                <p className="hidden md:block text-sm text-white/60 leading-relaxed mb-5">
-                  Save your memory as a crisp {aspectRatio} static PNG or a 30-second
-                  animated video with its saved soundscape mix ({activePreset.artistName}).
+                <p className="hidden md:block text-sm text-white/60 leading-relaxed mb-4">
+                  Share straight to Instagram Stories, Messages, or save as a {aspectRatio}{' '}
+                  static PNG or 30-second animated video with its saved soundscape.
                 </p>
 
                 <div className="mb-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-[11.5px] text-white/70 w-fit">
@@ -351,47 +397,56 @@ export function ExportKeepsakeModal({
 
                 <div className="space-y-3 w-full">
                   <button
-                    id="export-save-static"
+                    id="export-share-static"
                     type="button"
                     disabled={busyMode !== null}
-                    onClick={handleSaveStatic}
-                    className="w-full py-3.5 px-5 rounded-full bg-white/10 hover:bg-white/16 border border-white/20 text-white text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer disabled:opacity-60"
+                    onClick={handleShareStatic}
+                    className="w-full py-3.5 px-5 rounded-full bg-white hover:bg-[#F5EFE4] text-neutral-950 text-[14px] font-semibold flex items-center justify-center gap-2.5 transition-all shadow-[0_10px_28px_rgba(0,0,0,0.35)] cursor-pointer disabled:opacity-60"
                   >
-                    <Download className="w-4 h-4 text-[#F5A64B]" />
+                    <Share2 className="w-4 h-4" />
                     <span>
                       {busyMode === 'static'
-                        ? `Rendering ${aspectRatio} PNG…`
-                        : `Save Static PNG (${aspectRatio})`}
+                        ? `Preparing ${aspectRatio} Image…`
+                        : `Share Static Image (${aspectRatio})`}
                     </span>
                   </button>
 
-                  <button
-                    id="export-save-animated"
-                    type="button"
-                    disabled={busyMode !== null}
-                    onClick={handleSaveAnimated}
-                    className="w-full py-3.5 px-5 rounded-full bg-[#F5A64B]/18 hover:bg-[#F5A64B]/26 border border-[#F5A64B]/55 text-[#FFE5BE] text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
-                  >
-                    <Film className="w-4 h-4 text-[#F5A64B]" />
-                    <span>
-                      {busyMode === 'animated'
-                        ? `Recording 30s Video (${recordProgress.sec}s / 30s · ${recordProgress.pct}%)`
-                        : `Save 30s Animated Video (${aspectRatio} · with Sound)`}
-                    </span>
-                  </button>
-
-                  <button
-                    id="export-share-story"
-                    type="button"
-                    disabled={busyMode !== null}
-                    onClick={handleShareStory}
-                    className="w-full py-3 px-5 rounded-full bg-white/6 hover:bg-white/12 border border-white/14 text-white/85 text-[13.5px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
-                  >
-                    <Share2 className="w-4 h-4 text-white/75" />
-                    <span>
-                      {busyMode === 'story' ? 'Preparing Story Card…' : 'Share Story Card'}
-                    </span>
-                  </button>
+                  {readyVideoFile ? (
+                    <div className="space-y-2">
+                      <button
+                        id="export-share-ready-video"
+                        type="button"
+                        onClick={handleShareReadyVideo}
+                        className="w-full py-3.5 px-5 rounded-full bg-[#F5A64B] hover:bg-[#F8B666] text-neutral-950 text-[14px] font-semibold flex items-center justify-center gap-2.5 transition-all shadow-[0_0_26px_rgba(245,166,75,0.4)] cursor-pointer"
+                      >
+                        <Share2 className="w-4 h-4" />
+                        <span>Open Share Menu · 30s Video</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => triggerDownload(readyVideoFile, readyVideoFile.name)}
+                        className="w-full py-2 px-4 rounded-full bg-white/6 hover:bg-white/12 border border-white/14 text-white/75 text-[12px] font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Save video file to device</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      id="export-share-animated"
+                      type="button"
+                      disabled={busyMode !== null}
+                      onClick={handleRecordAndShareAnimated}
+                      className="w-full py-3.5 px-5 rounded-full bg-[#F5A64B]/18 hover:bg-[#F5A64B]/26 border border-[#F5A64B]/55 text-[#FFE5BE] text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
+                    >
+                      <Film className="w-4 h-4 text-[#F5A64B]" />
+                      <span>
+                        {busyMode === 'animated'
+                          ? `Recording 30s Video (${recordProgress.sec}s / 30s · ${recordProgress.pct}%)`
+                          : `Share 30s Animated Video (${aspectRatio} · with Sound)`}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
                 {statusMessage && (
@@ -402,7 +457,7 @@ export function ExportKeepsakeModal({
                 )}
 
                 <div className="mt-5 pt-4 border-t border-white/10 text-[11.5px] text-white/45 flex items-center justify-between">
-                  <span>9:16 &amp; 3:4 · Static PNG &amp; 30s Audio Video</span>
+                  <span>Native Share Sheet · 9:16 &amp; 3:4</span>
                   <span>Free Export</span>
                 </div>
               </div>

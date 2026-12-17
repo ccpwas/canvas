@@ -1,5 +1,5 @@
 import mqtt, { MqttClient } from 'mqtt';
-import { CanvasPatch, StemMix } from './types';
+import { ArtistPresetId, AtmosphereMode, CanvasPatch, StemMix } from './types';
 
 export type SyncStatus = 'connecting' | 'connected' | 'local-only';
 
@@ -16,6 +16,8 @@ export interface SharedCanvasPayload {
   event: 'SYNC' | 'PATCH_ADDED' | 'PIECE_TAKEN';
   patches: CanvasPatch[];
   healingPlays: number;
+  artistPresetId?: ArtistPresetId;
+  atmosphere?: AtmosphereMode;
   latestMix?: StemMix;
   notePreview?: string;
   sentAt: number;
