@@ -160,6 +160,7 @@ export interface AppState {
   trialDay: number;
   privacyShield: boolean;
   userCity: string;
+  username?: string;
   activeArtistId: ArtistPresetId;
   stemMix: StemMix;
   isMuted: boolean;

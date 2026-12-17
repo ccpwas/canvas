@@ -963,7 +963,8 @@ function drawKeepsakeOverlay(
   width: number,
   height: number,
   params: {
-    cityTrail: string[];
+    sceneId: SceneId;
+    username?: string;
     artistCredit: string;
     caption?: string;
     mode: 'wallpaper' | 'story';
@@ -971,13 +972,20 @@ function drawKeepsakeOverlay(
 ) {
   const scale = width / 1080;
   const userText = params.caption?.trim();
+  const handle = params.username?.trim();
+  const displayHandle = handle
+    ? handle.startsWith('@')
+      ? handle
+      : `@${handle}`
+    : '';
+  const imageLocation = SCENE_META[params.sceneId]?.location || '';
 
   // Subtle bottom gradient vignette for crisp text & watermark readability
-  const vigTop = userText ? height * 0.56 : height * 0.68;
+  const vigTop = userText ? height * 0.54 : height * 0.68;
   const vig = ctx.createLinearGradient(0, vigTop, 0, height);
   vig.addColorStop(0, 'rgba(12, 16, 22, 0)');
-  vig.addColorStop(0.55, 'rgba(12, 16, 22, 0.54)');
-  vig.addColorStop(1, 'rgba(12, 16, 22, 0.88)');
+  vig.addColorStop(0.55, 'rgba(12, 16, 22, 0.56)');
+  vig.addColorStop(1, 'rgba(12, 16, 22, 0.90)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, vigTop, width, height - vigTop);
 
@@ -1018,7 +1026,7 @@ function drawKeepsakeOverlay(
 
     const displayLines = lines.slice(0, 4);
     const lineH = 64 * scale;
-    const baseBottomY = height - 196 * scale;
+    const baseBottomY = height - (displayHandle ? 236 : 200) * scale;
     const startY = baseBottomY - (displayLines.length - 1) * lineH;
     displayLines.forEach((line, idx) => {
       const decorated =
@@ -1034,19 +1042,29 @@ function drawKeepsakeOverlay(
     ctx.restore();
   }
 
-  const trailLabel = `Evolved in ${params.cityTrail.slice(0, 3).join(' · ')}`;
   const shortArtist = params.artistCredit.split('—')[0].trim();
+  const metaLine = [imageLocation, shortArtist].filter(Boolean).join(' · ');
 
   ctx.save();
-  ctx.font = `500 ${Math.round(32 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
-  ctx.fillStyle = 'rgba(248, 244, 236, 0.94)';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
   ctx.shadowBlur = 10 * scale;
-  ctx.fillText(trailLabel, width / 2, height - 122 * scale);
 
-  ctx.font = `400 ${Math.round(28 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
-  ctx.fillStyle = 'rgba(232, 226, 216, 0.8)';
-  ctx.fillText(shortArtist, width / 2, height - 76 * scale);
+  // Username attribution (who shared this thought piece)
+  if (displayHandle) {
+    ctx.font = `600 ${Math.round(31 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
+    ctx.fillStyle = 'rgba(255, 229, 190, 0.96)';
+    ctx.fillText(displayHandle, width / 2, height - 158 * scale);
+  }
+
+  // Image location & artist sound credit
+  ctx.font = `400 ${Math.round(25 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = 'rgba(232, 226, 216, 0.78)';
+  ctx.fillText(metaLine, width / 2, height - 112 * scale);
+
+  // Subtle editorial App Name watermark at the very bottom
+  ctx.font = `600 ${Math.round(23 * scale)}px Inter, system-ui, -apple-system, sans-serif`;
+  ctx.fillStyle = 'rgba(248, 244, 236, 0.52)';
+  ctx.fillText('C A N V A S', width / 2, height - 60 * scale);
   ctx.restore();
 }
 
@@ -1057,7 +1075,7 @@ export async function renderKeepsakeBlob(params: {
   atmosphere?: AtmosphereMode;
   aspectRatio?: ExportAspectRatio;
   seed?: number;
-  cityTrail: string[];
+  username?: string;
   artistCredit: string;
   caption?: string;
   mode: 'wallpaper' | 'story';
@@ -1105,7 +1123,7 @@ export async function renderAnimatedKeepsakeBlob(params: {
   atmosphere?: AtmosphereMode;
   aspectRatio?: ExportAspectRatio;
   seed?: number;
-  cityTrail: string[];
+  username?: string;
   artistCredit: string;
   caption?: string;
   mode: 'wallpaper' | 'story';

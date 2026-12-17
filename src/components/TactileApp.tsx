@@ -685,7 +685,10 @@ export function TactileApp() {
         artistPresetId={exportModalState.artistPresetId}
         initialMix={exportModalState.mix}
         seed={exportModalState.seed}
-        cityTrail={exportModalState.cityTrail}
+        username={state.username ?? ''}
+        onChangeUsername={(name) =>
+          commitState((prev) => ({ ...prev, username: name }))
+        }
         artistCredit={exportModalState.artistCredit}
         caption={exportModalState.caption}
       />

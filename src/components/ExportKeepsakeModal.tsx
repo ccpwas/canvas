@@ -9,6 +9,7 @@ import {
   Image as ImageIcon,
   Share2,
   Sparkles,
+  User,
   Volume2,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
   ArtistPresetId,
   AtmosphereMode,
   getArtistPreset,
+  SCENE_META,
   SceneId,
   StemMix,
 } from '@/lib/types';
@@ -36,7 +38,8 @@ interface ExportKeepsakeModalProps {
   artistPresetId: ArtistPresetId;
   initialMix: StemMix;
   seed?: number;
-  cityTrail: string[];
+  username: string;
+  onChangeUsername: (name: string) => void;
   artistCredit: string;
   /** User's personal inputted/saved thought from Visual Diary (rendered on PNG & 30s video if present) */
   caption?: string;
@@ -51,7 +54,8 @@ export function ExportKeepsakeModal({
   artistPresetId,
   initialMix,
   seed,
-  cityTrail,
+  username,
+  onChangeUsername,
   artistCredit,
   caption,
 }: ExportKeepsakeModalProps) {
@@ -68,6 +72,13 @@ export function ExportKeepsakeModal({
   const abortRef = useRef<AbortController | null>(null);
   const activePreset = getArtistPreset(artistPresetId);
   const userText = caption?.trim() || '';
+  const cleanHandle = username.trim();
+  const displayHandle = cleanHandle
+    ? cleanHandle.startsWith('@')
+      ? cleanHandle
+      : `@${cleanHandle}`
+    : '';
+  const imageLocation = SCENE_META[sceneId]?.location || '';
 
   useEffect(() => {
     if (open) {
@@ -81,13 +92,13 @@ export function ExportKeepsakeModal({
     }
   }, [open, defaultAnimated]);
 
-  // Clear cached video if aspect ratio changes
+  // Clear cached video if aspect ratio or username changes
   useEffect(() => {
     setReadyVideoFile(null);
-  }, [aspectRatio, sceneId, atmosphere]);
+  }, [aspectRatio, sceneId, atmosphere, cleanHandle]);
 
   const shortArtist = artistCredit.split('—')[0].trim();
-  const trailText = `Evolved in ${cityTrail.slice(0, 3).join(' · ')}`;
+  const metaLine = [imageLocation, shortArtist].filter(Boolean).join(' · ');
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -118,9 +129,17 @@ export function ExportKeepsakeModal({
       if (!navigator.canShare({ files: [file] })) {
         return 'unsupported';
       }
+      const shareText = [
+        userText ? `“${userText}”` : '',
+        displayHandle ? `— ${displayHandle}` : '',
+        imageLocation,
+        'Canvas',
+      ]
+        .filter(Boolean)
+        .join(' · ');
       await navigator.share({
-        title: 'Living Canvas',
-        text: userText ? `“${userText}” — ${trailText}` : trailText,
+        title: 'Canvas',
+        text: shareText,
         files: [file],
       });
       return 'shared';
@@ -141,7 +160,7 @@ export function ExportKeepsakeModal({
         atmosphere,
         aspectRatio,
         seed,
-        cityTrail,
+        username: cleanHandle || undefined,
         artistCredit,
         caption: userText || undefined,
         mode: 'wallpaper',
@@ -200,7 +219,7 @@ export function ExportKeepsakeModal({
         atmosphere,
         aspectRatio,
         seed,
-        cityTrail,
+        username: cleanHandle || undefined,
         artistCredit,
         caption: userText || undefined,
         mode: 'wallpaper',
@@ -211,19 +230,19 @@ export function ExportKeepsakeModal({
       });
 
       const ratioTag = aspectRatio === '3:4' ? '3x4' : '9x16';
-      const filename = `canvas-animated-30s-${ratioTag}.${extension}`;
+      const filename = `canvas-30s-${ratioTag}.${extension}`;
       const videoFile = new File([blob], filename, {
         type: mimeType.split(';')[0] || 'video/webm',
       });
       setReadyVideoFile(videoFile);
 
-      // Immediately attempt native Share Sheet; if iOS/Android requires a fresh tap after 30s,
-      // show the one-tap "Tap to Open Share Menu" button so the native sheet opens reliably.
       const result = await tryNativeShareFile(videoFile);
       if (result === 'shared') {
         setStatusMessage('Shared 30s animated video with sound.');
       } else if (result === 'needs-gesture') {
-        setStatusMessage('30s video ready — tap "Open Share Menu" below to share to Instagram or any app.');
+        setStatusMessage(
+          '30s video ready — tap "Open Share Menu" below to share to Instagram or any app.'
+        );
       } else if (result === 'cancelled') {
         setStatusMessage('Share cancelled — video is still ready below.');
       } else {
@@ -364,21 +383,26 @@ export function ExportKeepsakeModal({
                     atmosphere={atmosphere}
                     enableParallax={previewAnimated}
                   />
-                  <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-16 pb-4 px-3.5 bg-gradient-to-t from-[#0D1015]/92 via-[#0D1015]/55 to-transparent text-center">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 pt-16 pb-3.5 px-3.5 bg-gradient-to-t from-[#0D1015]/94 via-[#0D1015]/58 to-transparent text-center">
                     {userText && (
                       <p className="font-serif text-[12.5px] leading-snug text-[#FAF6EE] mb-2 line-clamp-3 drop-shadow-[0_2px_8px_rgba(0,0,0,0.75)]">
                         “{userText}”
                       </p>
                     )}
-                    <p className="text-[10.5px] font-medium text-white/90 tracking-wide">
-                      {trailText}
+                    {displayHandle && (
+                      <p className="text-[10.5px] font-semibold text-[#FFE5BE] tracking-wide">
+                        {displayHandle}
+                      </p>
+                    )}
+                    <p className="text-[9px] text-white/75 mt-0.5">{metaLine}</p>
+                    <p className="text-[8.5px] font-semibold tracking-[0.28em] uppercase text-white/50 mt-1.5">
+                      Canvas
                     </p>
-                    <p className="text-[9.5px] text-white/70 mt-0.5">{shortArtist}</p>
                   </div>
                 </div>
               </div>
 
-              {/* Right Column: Native Mobile Share & Export Actions */}
+              {/* Right Column: Username + Native Mobile Share & Export Actions */}
               <div className="flex-1 w-full flex flex-col justify-center">
                 <h2 className="hidden md:block text-2xl font-medium tracking-tight mb-2">
                   Export
@@ -387,6 +411,28 @@ export function ExportKeepsakeModal({
                   Share straight to Instagram Stories, Messages, or save as a {aspectRatio}{' '}
                   static PNG or 30-second animated video with its saved soundscape.
                 </p>
+
+                {/* Username Attribution Input */}
+                <div className="mb-3.5">
+                  <label
+                    htmlFor="export-username-input"
+                    className="block text-[11px] text-white/55 mb-1.5 pl-1"
+                  >
+                    Shared by (username shown on export)
+                  </label>
+                  <div className="relative flex items-center">
+                    <User className="w-3.5 h-3.5 text-[#F5A64B] absolute left-3.5 pointer-events-none" />
+                    <input
+                      id="export-username-input"
+                      type="text"
+                      maxLength={28}
+                      value={username}
+                      onChange={(e) => onChangeUsername(e.target.value)}
+                      placeholder="@yourname"
+                      className="w-full rounded-full bg-white/[0.06] border border-white/14 focus:border-[#F5A64B]/65 focus:outline-none pl-9 pr-4 py-2 text-[13px] text-white placeholder:text-white/35 transition-colors"
+                    />
+                  </div>
+                </div>
 
                 <div className="mb-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-[11.5px] text-white/70 w-fit">
                   <Volume2 className="w-3.5 h-3.5 text-[#F5A64B]" />
@@ -458,7 +504,7 @@ export function ExportKeepsakeModal({
 
                 <div className="mt-5 pt-4 border-t border-white/10 text-[11.5px] text-white/45 flex items-center justify-between">
                   <span>Native Share Sheet · 9:16 &amp; 3:4</span>
-                  <span>Free Export</span>
+                  <span>Canvas</span>
                 </div>
               </div>
             </div>

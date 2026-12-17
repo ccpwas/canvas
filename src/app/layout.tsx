@@ -17,13 +17,13 @@ const newsreader = Newsreader({
 });
 
 export const metadata: Metadata = {
-  title: 'Evolving Canvas · Tactile Audio-Visual Mental Health Sanctuary',
+  title: 'Canvas',
   description:
-    'A living torn-paper collage canvas and modular indie soundscape for quiet emotional release, keepsake wallpapers, and a private Visual Diary.',
+    'A living watercolor canvas and modular indie soundscape for quiet emotional release and a private Visual Diary.',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'Evolving Canvas',
+    title: 'Canvas',
   },
 };
 
