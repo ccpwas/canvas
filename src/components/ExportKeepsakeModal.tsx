@@ -7,11 +7,9 @@ import {
   Download,
   Film,
   Image as ImageIcon,
-  Pause,
-  Play,
   Share2,
-  Sliders,
   Sparkles,
+  Volume2,
   X,
 } from 'lucide-react';
 import { TornPaperCanvas } from './TornPaperCanvas';
@@ -24,10 +22,8 @@ import { audioEngine } from '@/lib/audioEngine';
 import {
   ArtistPresetId,
   AtmosphereMode,
-  getActiveStemOptions,
   getArtistPreset,
   SceneId,
-  StemId,
   StemMix,
 } from '@/lib/types';
 
@@ -60,8 +56,6 @@ export function ExportKeepsakeModal({
 }: ExportKeepsakeModalProps) {
   const [previewAnimated, setPreviewAnimated] = useState<boolean>(defaultAnimated);
   const [aspectRatio, setAspectRatio] = useState<ExportAspectRatio>('9:16');
-  const [exportMix, setExportMix] = useState<StemMix>(initialMix);
-  const [isPreviewingAudio, setIsPreviewingAudio] = useState<boolean>(false);
   const [busyMode, setBusyMode] = useState<'static' | 'animated' | 'story' | null>(null);
   const [recordProgress, setRecordProgress] = useState<{ pct: number; sec: number }>({
     pct: 0,
@@ -70,31 +64,18 @@ export function ExportKeepsakeModal({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
-  const isPreviewingAudioRef = useRef<boolean>(false);
-
   const activePreset = getArtistPreset(artistPresetId);
-  const stemOptions = getActiveStemOptions(artistPresetId);
-
-  useEffect(() => {
-    isPreviewingAudioRef.current = isPreviewingAudio;
-  }, [isPreviewingAudio]);
 
   useEffect(() => {
     if (open) {
       setPreviewAnimated(defaultAnimated);
-      setExportMix({ ...initialMix });
       setStatusMessage(null);
       setRecordProgress({ pct: 0, sec: 0 });
     } else {
-      // Stop any preview audio or active recording when closing the Export modal
       abortRef.current?.abort();
       abortRef.current = null;
-      if (isPreviewingAudioRef.current) {
-        audioEngine.setMuted(true);
-        setIsPreviewingAudio(false);
-      }
     }
-  }, [open, defaultAnimated, initialMix]);
+  }, [open, defaultAnimated]);
 
   const shortArtist = artistCredit.split('—')[0].trim();
   const trailText = `Evolved in ${cityTrail.slice(0, 3).join(' · ')}`;
@@ -108,25 +89,6 @@ export function ExportKeepsakeModal({
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-  };
-
-  const handleToggleAudioPreview = async () => {
-    if (isPreviewingAudio) {
-      audioEngine.setMuted(true);
-      setIsPreviewingAudio(false);
-      return;
-    }
-    await audioEngine.prepareExportAudio(artistPresetId, exportMix);
-    audioEngine.setMuted(false);
-    setIsPreviewingAudio(true);
-  };
-
-  const handleStemVolumeChange = async (id: StemId, value: number) => {
-    const next: StemMix = { ...exportMix, [id]: value };
-    setExportMix(next);
-    if (isPreviewingAudio || busyMode === 'animated') {
-      audioEngine.setMix(next);
-    }
   };
 
   const handleSaveStatic = async () => {
@@ -160,14 +122,13 @@ export function ExportKeepsakeModal({
     try {
       setBusyMode('animated');
       setRecordProgress({ pct: 0, sec: 0 });
-      setStatusMessage('Preparing audio stems for 30s recording…');
+      setStatusMessage('Preparing saved soundscape for 30s recording…');
 
       const audioStream = await audioEngine.prepareExportAudio(
         artistPresetId,
-        exportMix
+        initialMix
       );
       audioEngine.setMuted(false);
-      setIsPreviewingAudio(true);
       setStatusMessage(null);
 
       const { blob, extension } = await renderAnimatedKeepsakeBlob({
@@ -200,7 +161,6 @@ export function ExportKeepsakeModal({
     } finally {
       abortRef.current = null;
       audioEngine.setMuted(true);
-      setIsPreviewingAudio(false);
       setBusyMode(null);
       setRecordProgress({ pct: 0, sec: 0 });
     }
@@ -247,9 +207,8 @@ export function ExportKeepsakeModal({
 
   const handleCloseModal = () => {
     abortRef.current?.abort();
-    if (isPreviewingAudio) {
+    if (busyMode === 'animated') {
       audioEngine.setMuted(true);
-      setIsPreviewingAudio(false);
     }
     onClose();
   };
@@ -270,7 +229,7 @@ export function ExportKeepsakeModal({
             exit={{ opacity: 0, y: 16, scale: 0.96 }}
             transition={{ duration: 0.22 }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[400px] md:max-w-[820px] rounded-[30px] bg-[#16191E]/95 backdrop-blur-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.75)] p-5 md:p-8 text-white max-h-[92vh] overflow-y-auto"
+            className="relative w-full max-w-[390px] md:max-w-[780px] rounded-[30px] bg-[#16191E]/95 backdrop-blur-2xl border border-white/15 shadow-[0_32px_90px_rgba(0,0,0,0.75)] p-5 md:p-8 text-white max-h-[92vh] overflow-y-auto"
           >
             <button
               type="button"
@@ -281,7 +240,7 @@ export function ExportKeepsakeModal({
               <X className="w-4 h-4" />
             </button>
 
-            <div className="flex flex-col md:flex-row items-center md:items-start gap-6 md:gap-9">
+            <div className="flex flex-col md:flex-row items-center gap-6 md:gap-9">
               {/* Left Column: Preview Controls + Live Canvas Frame */}
               <div className="flex flex-col items-center shrink-0">
                 <h2 className="md:hidden text-lg font-medium tracking-tight mb-3">
@@ -373,93 +332,30 @@ export function ExportKeepsakeModal({
                 </div>
               </div>
 
-              {/* Right Column: Stem Mixer for Animated Audio + Export Actions */}
+              {/* Right Column: Clean Export Actions */}
               <div className="flex-1 w-full flex flex-col justify-center">
-                <h2 className="hidden md:block text-2xl font-medium tracking-tight mb-1.5">
+                <h2 className="hidden md:block text-2xl font-medium tracking-tight mb-2">
                   Export
                 </h2>
-                <p className="hidden md:block text-[13px] text-white/60 leading-relaxed mb-4">
-                  Save as a crisp {aspectRatio} static PNG or a 30-second animated video
-                  with your custom stem audio mix.
+                <p className="hidden md:block text-sm text-white/60 leading-relaxed mb-5">
+                  Save your memory as a crisp {aspectRatio} static PNG or a 30-second
+                  animated video with its saved soundscape mix ({activePreset.artistName}).
                 </p>
 
-                {/* Per-Stem Audio Mixer for Animated Video Export */}
-                <div className="mb-4 rounded-[20px] bg-white/[0.04] border border-white/10 p-3.5">
-                  <div className="flex items-center justify-between gap-2 mb-2.5">
-                    <div className="flex items-center gap-1.5 text-[12px] font-medium text-white/90">
-                      <Sliders className="w-3.5 h-3.5 text-[#F5A64B]" />
-                      <span>Animated Audio Mix · {activePreset.artistName}</span>
-                    </div>
-                    <button
-                      id="export-audio-preview-btn"
-                      type="button"
-                      disabled={busyMode === 'animated'}
-                      onClick={handleToggleAudioPreview}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer ${
-                        isPreviewingAudio
-                          ? 'bg-[#F5A64B]/20 border-[#F5A64B]/60 text-[#FFE5BE]'
-                          : 'bg-white/8 hover:bg-white/14 border-white/14 text-white/80'
-                      }`}
-                    >
-                      {isPreviewingAudio ? (
-                        <>
-                          <Pause className="w-3 h-3" />
-                          <span>Pause</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="w-3 h-3" />
-                          <span>Preview</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    {stemOptions.map((stem) => {
-                      const val = exportMix[stem.id] ?? 0;
-                      const pct = Math.round(val * 100);
-                      return (
-                        <div key={`export-stem-${stem.id}`} className="flex flex-col gap-1">
-                          <div className="flex items-center justify-between text-[11.5px]">
-                            <span className="text-white/82">{stem.label}</span>
-                            <span className="tabular-nums text-white/45">{pct}%</span>
-                          </div>
-                          <div className="relative h-4 flex items-center">
-                            <div className="w-full h-[3px] rounded-full bg-white/14 overflow-hidden">
-                              <div
-                                className="h-full rounded-full bg-gradient-to-r from-[#D98829] to-[#F5A64B]"
-                                style={{ width: `${pct}%` }}
-                              />
-                            </div>
-                            <input
-                              id={`export-stem-slider-${stem.id}`}
-                              aria-label={`${stem.label} export volume`}
-                              type="range"
-                              min={0}
-                              max={1}
-                              step={0.01}
-                              value={val}
-                              onChange={(e) =>
-                                handleStemVolumeChange(stem.id, parseFloat(e.target.value))
-                              }
-                              className="amber-range absolute inset-0 w-full cursor-pointer"
-                            />
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                <div className="mb-4 inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-[11.5px] text-white/70 w-fit">
+                  <Volume2 className="w-3.5 h-3.5 text-[#F5A64B]" />
+                  <span>
+                    Saved Mix · {activePreset.artistName} — {activePreset.trackTitle}
+                  </span>
                 </div>
 
-                {/* Export Action Buttons */}
-                <div className="space-y-2.5 w-full">
+                <div className="space-y-3 w-full">
                   <button
                     id="export-save-static"
                     type="button"
                     disabled={busyMode !== null}
                     onClick={handleSaveStatic}
-                    className="w-full py-3 px-5 rounded-full bg-white/10 hover:bg-white/16 border border-white/20 text-white text-[13.5px] font-medium flex items-center justify-center gap-2 transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer disabled:opacity-60"
+                    className="w-full py-3.5 px-5 rounded-full bg-white/10 hover:bg-white/16 border border-white/20 text-white text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer disabled:opacity-60"
                   >
                     <Download className="w-4 h-4 text-[#F5A64B]" />
                     <span>
@@ -474,7 +370,7 @@ export function ExportKeepsakeModal({
                     type="button"
                     disabled={busyMode !== null}
                     onClick={handleSaveAnimated}
-                    className="w-full py-3 px-5 rounded-full bg-[#F5A64B]/18 hover:bg-[#F5A64B]/26 border border-[#F5A64B]/55 text-[#FFE5BE] text-[13.5px] font-medium flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+                    className="w-full py-3.5 px-5 rounded-full bg-[#F5A64B]/18 hover:bg-[#F5A64B]/26 border border-[#F5A64B]/55 text-[#FFE5BE] text-[14px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
                   >
                     <Film className="w-4 h-4 text-[#F5A64B]" />
                     <span>
@@ -489,9 +385,9 @@ export function ExportKeepsakeModal({
                     type="button"
                     disabled={busyMode !== null}
                     onClick={handleShareStory}
-                    className="w-full py-2.5 px-5 rounded-full bg-white/6 hover:bg-white/12 border border-white/14 text-white/85 text-[13px] font-medium flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-60"
+                    className="w-full py-3 px-5 rounded-full bg-white/6 hover:bg-white/12 border border-white/14 text-white/85 text-[13.5px] font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-60"
                   >
-                    <Share2 className="w-3.5 h-3.5 text-white/75" />
+                    <Share2 className="w-4 h-4 text-white/75" />
                     <span>
                       {busyMode === 'story' ? 'Preparing Story Card…' : 'Share Story Card'}
                     </span>
@@ -499,13 +395,13 @@ export function ExportKeepsakeModal({
                 </div>
 
                 {statusMessage && (
-                  <div className="mt-3.5 flex items-center gap-2 text-xs text-[#F5A64B] bg-[#F5A64B]/10 border border-[#F5A64B]/25 rounded-xl px-3.5 py-2.5">
+                  <div className="mt-4 flex items-center gap-2 text-xs text-[#F5A64B] bg-[#F5A64B]/10 border border-[#F5A64B]/25 rounded-xl px-3.5 py-2.5">
                     <Check className="w-3.5 h-3.5 shrink-0" />
                     <span>{statusMessage}</span>
                   </div>
                 )}
 
-                <div className="mt-4 pt-3.5 border-t border-white/10 text-[11px] text-white/45 flex items-center justify-between">
+                <div className="mt-5 pt-4 border-t border-white/10 text-[11.5px] text-white/45 flex items-center justify-between">
                   <span>9:16 &amp; 3:4 · Static PNG &amp; 30s Audio Video</span>
                   <span>Free Export</span>
                 </div>
